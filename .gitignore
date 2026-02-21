@@ -1,0 +1,23 @@
+# Environment and secrets
+.env
+
+# macOS
+.DS_Store
+
+# Python
+__pycache__/
+*.pyc
+
+# Logs and data
+logs/
+downloads/
+outputs/
+transcripts/
+
+# State file
+state.json
+
+# Backups
+*.backup
+*.backup_*
+mlx_transcriber.log
