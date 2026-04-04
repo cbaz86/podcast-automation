@@ -21,3 +21,6 @@ state.json
 *.backup
 *.backup_*
 mlx_transcriber.log
+radio_rag/venv/
+radio_rag/__pycache__/
+*.pyc
