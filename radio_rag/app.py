@@ -230,19 +230,31 @@ def build_audio_index():
                 index[base] = f"/app/static/raw_audio/{f}" if "raw_audio" in d else f"/app/static/older_shows/{folder}/{f}"
     return index
 
+def normalize(s: str) -> str:
+    """Normalize filename for matching — lowercase, replace spaces/underscores with nothing."""
+    return re.sub(r'[_\s]+', '', os.path.splitext(s)[0].lower())
+
 def find_audio_url(filename: str, audio_index: dict) -> str:
     """Match a VTT/JSON filename to an MP3 URL."""
     base = os.path.splitext(filename)[0].lower()
+    norm_base = normalize(filename)
+
     # Direct match
     if base in audio_index:
         return audio_index[base]
-    # Partial match - find MP3 with most overlap
+
+    # Normalized match - handles spaces vs underscores
+    for key, url in audio_index.items():
+        if normalize(key) == norm_base:
+            return url
+
+    # Partial match on normalized strings - high threshold to avoid wrong matches
     best = ""
     best_len = 0
     for key, url in audio_index.items():
-        # Check if they share a date prefix
-        common = len(os.path.commonprefix([base[:20], key[:20]]))
-        if common > best_len and common >= 6:
+        norm_key = normalize(key)
+        common = len(os.path.commonprefix([norm_base[:40], norm_key[:40]]))
+        if common > best_len and common >= 25:
             best_len = common
             best = url
     return best
