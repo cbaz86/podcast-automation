@@ -162,7 +162,8 @@ def ingest_directory(directory, force=False, extensions=None):
         documents = [c["text"] for c in chunks]
         metadatas = [{"filename": c["filename"], "start": c.get("start", ""), "end": c.get("end", ""),
                       "speakers": c.get("speakers", ""), "date": c.get("date", _extract_date(fname)),
-                      "file_type": c.get("file_type", ext.lstrip('.')), "audio_path": c.get("audio_path", ""),
+                      "date_int": int(c.get("date", _extract_date(fname)).replace("-", "")) if c.get("date", _extract_date(fname)) else 0,
+                      "file_type": c.get("file_type", ext.lstrip(".")), "audio_path": c.get("audio_path", ""),
                       "title": c.get("title", "")} for c in chunks]
         for b in range(0, len(ids), 500):
             collection.upsert(ids=ids[b:b+500], documents=documents[b:b+500], metadatas=metadatas[b:b+500])

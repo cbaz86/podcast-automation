@@ -318,11 +318,13 @@ if query.strip():
     where_clause = {}
 
     if use_date_filter and date_from and date_to:
-        # Dates stored as strings like "2024-01-15"
-        where_clause["date"] = {
-            "$gte": str(date_from),
-            "$lte": str(date_to),
-        }
+        # Convert to YYYYMMDD integer for ChromaDB comparison
+        date_from_int = int(str(date_from).replace("-", ""))
+        date_to_int   = int(str(date_to).replace("-", ""))
+        where_clause["$and"] = [
+            {"date_int": {"$gte": date_from_int}},
+            {"date_int": {"$lte": date_to_int}},
+        ]
 
     if speaker_filter.strip():
         where_clause["speakers"] = {"$contains": speaker_filter.strip()}
