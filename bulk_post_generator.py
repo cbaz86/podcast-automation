@@ -453,6 +453,29 @@ def process_vtt(vtt_path: Path, date: str, dry_run: bool = False) -> bool:
     else:
         print("  ℹ️ No matching MP3 found")
 
+    # Save JSON analysis file (gets picked up by RAG ingest cron)
+    json_filename = Path(vtt_path).stem + "_analysis.json"
+    json_path = os.path.expanduser(f"~/podcast-automation/outputs/{json_filename}")
+    analysis_data = {
+        "episode": {
+            "title": title,
+            "date": date,
+        },
+        "analysis": {
+            "title": title,
+            "date": date,
+            "analysis": {
+                "section_1": analysis1,
+                "section_2": analysis2,
+                "section_3": analysis3,
+            }
+        },
+        "audio_path": mp3_path or "",
+    }
+    with open(json_path, 'w') as jf:
+        json.dump(analysis_data, jf, indent=2)
+    print(f"  ✅ JSON saved: {json_filename}")
+
     # Format HTML
     content = format_post_html(analysis1, analysis2, analysis3, audio_url)
 
