@@ -17,6 +17,7 @@ import json
 import time
 import base64
 import argparse
+import subprocess
 import requests
 from pathlib import Path
 from datetime import datetime
@@ -36,25 +37,28 @@ AUDIO_DIRS = [
     "/Volumes/Myfiles/raw_audio",
     "/Volumes/Myfiles/Older_Shows/Mornings with Matt and Bob",
     "/Volumes/Myfiles/Older_Shows/Dudley and Bob",
+    "/Volumes/Myfiles/Older_Shows/NA",
 ]
 
 # ── Already posted dates (from WordPress) ─────────────────────────────────────
-POSTED_DATES = {
-    "2026-04-10","2026-04-09","2025-12-17","2025-12-16","2026-04-08","2026-04-07","2026-04-06",
-    "2026-04-03","2026-04-02","2026-04-01","2026-03-31","2026-03-30",
-    "2026-03-27","2026-03-26","2026-03-25","2026-03-24","2026-03-23",
-    "2026-03-20","2026-03-19","2026-03-18","2026-03-17","2026-03-16",
-    "2026-03-13","2026-03-12","2026-03-11","2026-03-10","2026-03-09",
-    "2026-03-06","2026-03-05","2026-03-04","2026-03-03","2026-03-02",
-    "2026-02-27","2026-02-26","2026-02-25","2026-02-24","2026-02-23",
-    "2026-02-20","2026-02-19","2026-02-18","2026-02-17","2026-02-13",
-    "2026-02-12","2026-02-11","2026-02-10","2026-02-09","2026-02-06",
-    "2026-02-05","2026-02-04","2026-02-03","2026-02-02","2026-01-30",
-    "2026-01-29","2026-01-28","2026-01-27","2026-01-23","2026-01-22",
-    "2026-01-21","2026-01-20","2026-01-16","2026-01-15","2026-01-14",
-    "2026-01-13","2026-01-12","2026-01-09","2026-01-08","2026-01-07",
-    "2026-01-06","2026-01-05",
-}
+def get_posted_dates() -> set:
+    """Fetch all published and draft post dates from WordPress."""
+    try:
+        dates = set()
+        for status in ['publish', 'draft']:
+            r = requests.get(
+                f"{WORDPRESS_URL}/wp-json/wp/v2/posts",
+                auth=(WORDPRESS_USER, WORDPRESS_APP_PASS),
+                params={'status': status, 'per_page': 100},
+                timeout=30
+            )
+            for p in r.json():
+                dates.add(p['date'][:10])
+        print(f"  Found {len(dates)} already posted/drafted dates")
+        return dates
+    except Exception as e:
+        print(f"  Warning: Could not fetch posted dates: {e}")
+        return set()
 
 # ── VTT directories ───────────────────────────────────────────────────────────
 VTT_DIRS = [
@@ -327,30 +331,27 @@ def wp_auth() -> tuple:
     return (WORDPRESS_USER, WORDPRESS_APP_PASS)
 
 
-def upload_mp3_to_wordpress(mp3_path: str, filename: str) -> str | None:
-    """Upload MP3 to WordPress media library. Returns URL."""
-    print(f"  Uploading audio: {filename}")
+def upload_mp3_to_chappie(mp3_path: str) -> str | None:
+    """Copy MP3 to chappie via SCP. Returns public URL."""
+    import re as _re
+    filename = Path(mp3_path).name
+    safe_filename = _re.sub(r'[^\w\-.]', '_', filename).replace('__', '_')
+    dest = f"chris@192.168.1.128:/mnt/podcasts/{safe_filename}"
+    print(f"  Copying audio to chappie: {safe_filename}")
     try:
-        with open(mp3_path, 'rb') as f:
-            mp3_data = f.read()
-
-        headers = {
-            'Content-Disposition': f'attachment; filename="{filename}"',
-            'Content-Type': 'audio/mpeg',
-        }
-        r = requests.post(
-            f"{WORDPRESS_URL}/wp-json/wp/v2/media",
-            auth=wp_auth(),
-            headers=headers,
-            data=mp3_data,
-            timeout=300
+        result = subprocess.run(
+            ["scp", "-o", "BatchMode=yes", "-o", "ConnectTimeout=30", mp3_path, dest],
+            capture_output=True, text=True, timeout=300
         )
-        r.raise_for_status()
-        url = r.json().get('source_url', '')
-        print(f"  ✅ Audio uploaded: {url}")
-        return url
+        if result.returncode == 0:
+            url = f"https://bazancast.com/podcasts/{safe_filename}"
+            print(f"  ✅ Audio ready: {url}")
+            return url
+        else:
+            print(f"  ⚠️ SCP failed: {result.stderr.strip()}")
+            return None
     except Exception as e:
-        print(f"  ⚠️ Audio upload failed: {e}")
+        print(f"  ⚠️ Audio copy failed: {e}")
         return None
 
 
@@ -386,6 +387,7 @@ def create_draft_post(title: str, content: str, date: str) -> dict | None:
 # ── Main ──────────────────────────────────────────────────────────────────────
 def get_unposted_vtts(count: int) -> list[tuple[str, Path]]:
     """Get the most recent unposted VTT files."""
+    posted = get_posted_dates()
     candidates = []
     for d in VTT_DIRS:
         if not os.path.exists(d):
@@ -396,10 +398,10 @@ def get_unposted_vtts(count: int) -> list[tuple[str, Path]]:
             if 'Matt_and_Bob' not in f and 'Matt and Bob' not in f:
                 continue
             date = extract_date(f)
-            if date and date not in POSTED_DATES:
+            if date and date not in posted:
                 candidates.append((date, Path(d) / f))
 
-    candidates.sort(key=lambda x: x[0], reverse=True)
+    candidates.sort(key=lambda x: x[0], reverse=False)
     return candidates[:count]
 
 
@@ -412,7 +414,7 @@ def process_vtt(vtt_path: Path, date: str, dry_run: bool = False) -> bool:
     print(f"Processing: {filename}")
     print(f"Date: {date} | Title: {title}")
 
-    # Read and split VTT into thirds
+    # Read and split VTT by timestamp (1hr and 2hr marks)
     print("  Reading transcript...")
     transcript = read_vtt(vtt_path)
     if not transcript:
@@ -420,10 +422,25 @@ def process_vtt(vtt_path: Path, date: str, dry_run: bool = False) -> bool:
         return False
 
     lines = transcript.split('\n')
-    third = max(1, len(lines) // 3)
-    section1 = '\n'.join(lines[:third])
-    section2 = '\n'.join(lines[third:third*2])
-    section3 = '\n'.join(lines[third*2:])
+
+    # Split at 1:00:00 and 2:00:00 timestamps
+    split1 = split2 = None
+    for i, line in enumerate(lines):
+        if split1 is None and re.match(r'\[01:\d{2}:\d{2}\]', line):
+            split1 = i
+        if split2 is None and re.match(r'\[02:\d{2}:\d{2}\]', line):
+            split2 = i
+            break
+
+    # Fall back to thirds if timestamps not found
+    if not split1 or not split2:
+        third = max(1, len(lines) // 3)
+        split1, split2 = third, third * 2
+
+    section1 = '\n'.join(lines[:split1])
+    section2 = '\n'.join(lines[split1:split2])
+    section3 = '\n'.join(lines[split2:])
+    print(f"  Split at lines {split1}/{split2} of {len(lines)} (timestamp-based)")
 
     if dry_run:
         print(f"  [DRY RUN] Would analyze {len(lines)} lines in 3 sections")
@@ -447,7 +464,7 @@ def process_vtt(vtt_path: Path, date: str, dry_run: bool = False) -> bool:
     audio_url = ""
     mp3_path = find_mp3(filename)
     if mp3_path:
-        uploaded_url = upload_mp3_to_wordpress(mp3_path, Path(mp3_path).name)
+        uploaded_url = upload_mp3_to_chappie(mp3_path)
         if uploaded_url:
             audio_url = uploaded_url
     else:
