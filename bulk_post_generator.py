@@ -206,7 +206,7 @@ Here is the transcript:
     }
     data = {
         "model": MODEL,
-        "max_tokens": 4000,
+        "max_tokens": 8000,
         "messages": [{"role": "user", "content": prompt}],
     }
 
@@ -423,19 +423,38 @@ def process_vtt(vtt_path: Path, date: str, dry_run: bool = False) -> bool:
 
     lines = transcript.split('\n')
 
-    # Split at 1:00:00 and 2:00:00 timestamps
+    # Split by HH:MM:SS timestamps if available, otherwise by thirds
     split1 = split2 = None
-    for i, line in enumerate(lines):
-        if split1 is None and re.match(r'\[01:\d{2}:\d{2}\]', line):
-            split1 = i
-        if split2 is None and re.match(r'\[02:\d{2}:\d{2}\]', line):
-            split2 = i
-            break
+    has_hhmmss = any(re.match(r'\[\d{2}:\d{2}:\d{2}\]', l) for l in lines[:50])
 
-    # Fall back to thirds if timestamps not found
+    if has_hhmmss:
+        for i, line in enumerate(lines):
+            if split1 is None and re.match(r'\[01:\d{2}:\d{2}\]', line):
+                split1 = i
+            if split2 is None and re.match(r'\[02:\d{2}:\d{2}\]', line):
+                split2 = i
+                break
+
+    # Fall back to thirds - but put Bob's Rock News in section 1
+    # by finding it and ensuring split1 is after it
     if not split1 or not split2:
         third = max(1, len(lines) // 3)
-        split1, split2 = third, third * 2
+        # Find Bob's Rock and Roll News segment
+        rock_news_line = None
+        for i, line in enumerate(lines):
+            if any(phrase in line.lower() for phrase in [
+                "rock and roll news", "i report the news", "last great reporter",
+                "bob fonseca", "rock news"
+            ]):
+                rock_news_line = i
+                break
+        if rock_news_line and rock_news_line > third:
+            # News starts after third mark - adjust split1 to be after it
+            # Find end of rock news (roughly 20 min of content = ~200 lines)
+            split1 = min(rock_news_line + 200, len(lines) * 2 // 3)
+        else:
+            split1 = third
+        split2 = split1 + (len(lines) - split1) // 2
 
     section1 = '\n'.join(lines[:split1])
     section2 = '\n'.join(lines[split1:split2])
