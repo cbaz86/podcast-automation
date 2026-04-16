@@ -144,6 +144,7 @@ Please analyze this and answer the following. Use list format, not tables. Inclu
 -Did anyone get a rock and roll shoutout/salute?
 -Provide a list of bands talked about during Bob's rock and roll news segment.
 -Provide a 3 paragraph summary of this portion of the show - excluding any of Bob's Rock and Roll news.
+-If a section has no results, SKIP IT ENTIRELY - do not include the header or any text for that section.
 
 Here is the transcript:
 
@@ -169,6 +170,7 @@ Please analyze this and answer the following. Use list format, not tables. Inclu
 -Was there an "ABC's of Me" segment? If so, what were the questions and answers?
 -Was there a "This or That" segment? Who was being asked? What were the questions and answers?
 -Please provide a 5 paragraph summary of this portion of the show.
+-If a section has no results, SKIP IT ENTIRELY - do not include the header or any text for that section.
 
 Here is the transcript:
 
@@ -194,6 +196,7 @@ Please analyze this and answer the following. Use list format, not tables. Inclu
 -What were the "Facts of the Day" from their segment?
 -What was the "Kick Out the Jams" segment about?
 -Please provide a 5 paragraph summary of this portion of the show.
+-If a section has no results, SKIP IT ENTIRELY - do not include the header or any text for that section.
 
 Here is the transcript:
 
@@ -416,50 +419,29 @@ def process_vtt(vtt_path: Path, date: str, dry_run: bool = False) -> bool:
 
     # Read and split VTT by timestamp (1hr and 2hr marks)
     print("  Reading transcript...")
-    transcript = read_vtt(vtt_path)
+    # Read raw VTT content (same as podcast_pipeline.py)
+    transcript = vtt_path.read_text(encoding="utf-8", errors="replace")
     if not transcript:
         print("  ❌ Empty transcript, skipping")
         return False
 
-    lines = transcript.split('\n')
-
-    # Split by HH:MM:SS timestamps if available, otherwise by thirds
-    split1 = split2 = None
-    has_hhmmss = any(re.match(r'\[\d{2}:\d{2}:\d{2}\]', l) for l in lines[:50])
-
-    if has_hhmmss:
-        for i, line in enumerate(lines):
-            if split1 is None and re.match(r'\[01:\d{2}:\d{2}\]', line):
-                split1 = i
-            if split2 is None and re.match(r'\[02:\d{2}:\d{2}\]', line):
-                split2 = i
-                break
-
-    # Fall back to thirds - but put Bob's Rock News in section 1
-    # by finding it and ensuring split1 is after it
-    if not split1 or not split2:
-        third = max(1, len(lines) // 3)
-        # Find Bob's Rock and Roll News segment
-        rock_news_line = None
-        for i, line in enumerate(lines):
-            if any(phrase in line.lower() for phrase in [
-                "rock and roll news", "i report the news", "last great reporter",
-                "bob fonseca", "rock news"
-            ]):
-                rock_news_line = i
-                break
-        if rock_news_line and rock_news_line > third:
-            # News starts after third mark - adjust split1 to be after it
-            # Find end of rock news (roughly 20 min of content = ~200 lines)
-            split1 = min(rock_news_line + 200, len(lines) * 2 // 3)
+    # Split by character count (same method as podcast_pipeline.py)
+    # NOTE: transcript is now raw VTT content
+    section_length = len(transcript) // 3
+    sections = []
+    start = 0
+    for i in range(3):
+        if i == 2:
+            sections.append(transcript[start:])
         else:
-            split1 = third
-        split2 = split1 + (len(lines) - split1) // 2
-
-    section1 = '\n'.join(lines[:split1])
-    section2 = '\n'.join(lines[split1:split2])
-    section3 = '\n'.join(lines[split2:])
-    print(f"  Split at lines {split1}/{split2} of {len(lines)} (timestamp-based)")
+            end = start + section_length
+            newline_pos = transcript.find("\n", end - 250, end + 250)
+            if newline_pos != -1:
+                end = newline_pos
+            sections.append(transcript[start:end])
+            start = end
+    section1, section2, section3 = sections
+    print(f"  Split by character count: {len(section1):,} / {len(section2):,} / {len(section3):,} chars")
 
     if dry_run:
         print(f"  [DRY RUN] Would analyze {len(lines)} lines in 3 sections")
