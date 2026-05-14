@@ -57,7 +57,7 @@ CONFIG = {
     
     # Claude API
     "anthropic_api_key": os.environ.get("ANTHROPIC_API_KEY", ""),
-    "claude_model": "claude-sonnet-4-20250514",
+    "claude_model": "claude-sonnet-4-5-20250929",
     "api_delay_seconds": 60,
     
     # WordPress
@@ -109,7 +109,7 @@ FORMAT YOUR RESPONSE FOR WORDPRESS with fun emojis and clean formatting:
 - Bold important names and places with **text**
 - Include timestamps in parentheses
 - Add emojis at the end of paragraphs in summaries
-- If a section has no content, mark it with ❌
+- If a section has no content, SKIP IT ENTIRELY - do not include the header or any text for that section
 
 TRANSCRIPT:
 {transcript}"""
@@ -141,7 +141,7 @@ FORMAT YOUR RESPONSE FOR WORDPRESS with fun emojis and clean formatting:
 - Bold important names and places with **text**
 - Include timestamps in parentheses
 - Add emojis at the end of paragraphs in summaries
-- If a section has no content, mark it with ❌
+- If a section has no content, SKIP IT ENTIRELY - do not include the header or any text for that section
 
 TRANSCRIPT:
 {transcript}"""
@@ -173,10 +173,28 @@ FORMAT YOUR RESPONSE FOR WORDPRESS with fun emojis and clean formatting:
 - Bold important names and places with **text**
 - Include timestamps in parentheses
 - Add emojis at the end of paragraphs in summaries
-- If a section has no content, mark it with ❌
+- If a section has no content, SKIP IT ENTIRELY - do not include the header or any text for that section
 
 TRANSCRIPT:
 {transcript}"""
+
+PROMPT_TLDR = """Based on these three analysis sections from today's radio show, generate a compelling TL;DR summary.
+
+Create a 2-3 sentence summary that:
+- Highlights the most interesting/entertaining/searchable topics from the ENTIRE episode
+- Is punchy and makes someone want to listen to the full show
+- Mentions specific topics, guests, or memorable moments by name
+
+FORMAT: Start with ## 🎯 **TL;DR - Today's Highlights** and then the 2-3 sentences.
+
+SECTION 1 ANALYSIS:
+{section_1}
+
+SECTION 2 ANALYSIS:
+{section_2}
+
+SECTION 3 ANALYSIS:
+{section_3}"""
 
 # ============================================================================
 # UTILITY FUNCTIONS
@@ -490,13 +508,16 @@ def split_transcript(transcript: str, num_sections: int = 3) -> list:
 # CLAUDE API FUNCTIONS
 # ============================================================================
 
-def query_claude(prompt: str, transcript_section: str) -> str:
+def query_claude(prompt: str, transcript_section: str = None) -> str:
     """Send query to Claude API and return response."""
     api_key = CONFIG["anthropic_api_key"]
     if not api_key:
         raise ValueError("ANTHROPIC_API_KEY not set")
     
-    full_prompt = prompt.format(transcript=transcript_section)
+    if transcript_section:
+        full_prompt = prompt.format(transcript=transcript_section)
+    else:
+        full_prompt = prompt
     
     request_body = json.dumps({
         "model": CONFIG["claude_model"],
@@ -527,6 +548,25 @@ def query_claude(prompt: str, transcript_section: str) -> str:
     return ""
 
 
+def generate_tldr(section_results: dict) -> str:
+    """Generate overall TL;DR from all three section analyses."""
+    log("Generating overall TL;DR...")
+    
+    tldr_prompt = PROMPT_TLDR.format(
+        section_1=section_results.get("section_1", ""),
+        section_2=section_results.get("section_2", ""),
+        section_3=section_results.get("section_3", "")
+    )
+    
+    try:
+        tldr = query_claude(tldr_prompt)
+        log("TL;DR generated successfully")
+        return tldr
+    except Exception as e:
+        log(f"Error generating TL;DR: {e}")
+        return ""
+
+
 def analyze_transcript(transcript: str, episode_title: str) -> dict:
     """Analyze full transcript with Claude, section by section."""
     log("Splitting transcript into sections...")
@@ -550,6 +590,15 @@ def analyze_transcript(transcript: str, episode_title: str) -> dict:
         except Exception as e:
             log(f"Error analyzing section {i}: {e}")
             results[f"section_{i}"] = f"Error: {e}"
+    
+    # Generate overall TL;DR from all sections
+    delay = CONFIG["api_delay_seconds"]
+    log(f"Waiting {delay} seconds before TL;DR API call...")
+    time.sleep(delay)
+    
+    tldr = generate_tldr(results)
+    if tldr:
+        results["tldr"] = tldr
     
     return {
         "title": episode_title,
@@ -665,11 +714,31 @@ def format_post_content(analysis: dict, episode: dict, audio_filename: str = Non
 <hr>
 ''')
     
-    # Claude now provides pre-formatted content with emojis and headers
-    # Just combine the sections with minimal additional formatting
+    # Add TL;DR first if it exists
+    if "tldr" in analysis["analysis"]:
+        tldr_content = analysis["analysis"]["tldr"]
+        formatted_tldr = tldr_content
+        formatted_tldr = re.sub(r'^## (.+)$', r'<h2>\1</h2>', formatted_tldr, flags=re.MULTILINE)
+        formatted_tldr = re.sub(r'\*\*(.+?)\*\*', r'<strong>\1</strong>', formatted_tldr)
+        
+        lines = formatted_tldr.split('\n')
+        final_lines = []
+        for line in lines:
+            line = line.strip()
+            if line and not line.startswith('<'):
+                final_lines.append(f'<p>{line}</p>')
+            elif line:
+                final_lines.append(line)
+        
+        html_parts.append('\n'.join(final_lines))
+        html_parts.append('<hr>')
+    
+    # Add section analyses
     for section_key, content in analysis["analysis"].items():
+        if section_key == "tldr":
+            continue  # Already added above
+            
         # Convert markdown-style formatting to HTML
-        # Headers
         formatted = content
         formatted = re.sub(r'^# (.+)$', r'<h1>\1</h1>', formatted, flags=re.MULTILINE)
         formatted = re.sub(r'^### (.+)$', r'<h3>\1</h3>', formatted, flags=re.MULTILINE)
@@ -873,9 +942,10 @@ def approve_and_post():
     
     episode = data["episode"]
     analysis = data["analysis"]
+    audio_path = data.get("audio_path", "")
     
     post_title = f"Matt & Bob {datetime.now().strftime('%m-%d-%Y')} - {episode['title']}"
-    mp3_filename = Path(audio_path).name
+    mp3_filename = Path(audio_path).name if audio_path else None
     post_content = format_post_content(analysis, episode, mp3_filename)
     
     try:
