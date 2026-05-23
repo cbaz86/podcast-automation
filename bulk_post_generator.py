@@ -30,7 +30,7 @@ ANTHROPIC_API_KEY   = os.getenv("ANTHROPIC_API_KEY")
 WORDPRESS_URL       = os.getenv("WORDPRESS_URL", "https://bazancast.com")
 WORDPRESS_USER      = os.getenv("WORDPRESS_USER")
 WORDPRESS_APP_PASS  = os.getenv("WORDPRESS_APP_PASSWORD")
-MODEL               = "claude-sonnet-4-20250514"
+MODEL               = "claude-sonnet-4-5-20250929"
 
 # ── Audio locations ───────────────────────────────────────────────────────────
 AUDIO_DIRS = [
@@ -42,18 +42,26 @@ AUDIO_DIRS = [
 
 # ── Already posted dates (from WordPress) ─────────────────────────────────────
 def get_posted_dates() -> set:
-    """Fetch all published and draft post dates from WordPress."""
+    """Fetch all published and draft post dates from WordPress (paginated)."""
     try:
         dates = set()
         for status in ['publish', 'draft']:
-            r = requests.get(
-                f"{WORDPRESS_URL}/wp-json/wp/v2/posts",
-                auth=(WORDPRESS_USER, WORDPRESS_APP_PASS),
-                params={'status': status, 'per_page': 100},
-                timeout=30
-            )
-            for p in r.json():
-                dates.add(p['date'][:10])
+            page = 1
+            while True:
+                r = requests.get(
+                    f"{WORDPRESS_URL}/wp-json/wp/v2/posts",
+                    auth=(WORDPRESS_USER, WORDPRESS_APP_PASS),
+                    params={'status': status, 'per_page': 100, 'page': page},
+                    timeout=30
+                )
+                batch = r.json()
+                if not batch or isinstance(batch, dict):
+                    break
+                for p in batch:
+                    dates.add(p['date'][:10])
+                if len(batch) < 100:
+                    break
+                page += 1
         print(f"  Found {len(dates)} already posted/drafted dates")
         return dates
     except Exception as e:
@@ -444,7 +452,7 @@ def process_vtt(vtt_path: Path, date: str, dry_run: bool = False) -> bool:
     print(f"  Split by character count: {len(section1):,} / {len(section2):,} / {len(section3):,} chars")
 
     if dry_run:
-        print(f"  [DRY RUN] Would analyze {len(lines)} lines in 3 sections")
+        print(f"  [DRY RUN] Would analyze {len(transcript):,} chars in 3 sections")
         print(f"  [DRY RUN] Would create draft: '{title}'")
         return True
 
