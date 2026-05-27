@@ -27,7 +27,7 @@ if [ -f "$OUTPUT_FILE" ] && [ "$(du -m "$OUTPUT_FILE" | cut -f1)" -gt 10 ]; then
     log "Recording already exists — skipping."; exit 0
 fi
 
-command -v ffmpeg &>/dev/null || { log "ERROR: ffmpeg not found."; exit 1; }
+command -v /opt/homebrew/bin/ffmpeg &>/dev/null || { log "ERROR: ffmpeg not found."; exit 1; }
 
 log "=========================================="
 log "Starting KLBJ-FM recording → $OUTPUT_FILE"
@@ -36,7 +36,7 @@ log "=========================================="
 
 touch "$LOCK_FILE"
 
-ffmpeg \
+/opt/homebrew/bin/ffmpeg \
     -loglevel warning \
     -reconnect 1 \
     -reconnect_streamed 1 \
