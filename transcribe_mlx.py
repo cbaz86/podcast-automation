@@ -13,7 +13,7 @@ import argparse
 AUDIO_DIR = "/Users/chrisbazan/Documents/podcast-transcriber/to_transcribe"
 TRANSCRIPT_DIR = "/Users/chrisbazan/Documents/podcast-transcriber/transcripts"
 MODEL = "mlx-community/whisper-large-v3-turbo"  # Fast MLX-optimized model
-HUGGINGFACE_TOKEN = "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"
+HUGGINGFACE_TOKEN = os.environ.get("HF_TOKEN", "")
 
 # Setup logging
 logging.basicConfig(
