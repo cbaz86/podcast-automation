@@ -196,6 +196,27 @@ SECTION 2 ANALYSIS:
 SECTION 3 ANALYSIS:
 {section_3}"""
 
+PROMPT_SEO_TITLE = """Based on this TL;DR summary, generate an SEO-optimized title.
+
+TL;DR:
+{tldr}
+
+RULES:
+1. Extract the 2-3 most searchable/interesting topics mentioned
+2. Put the TOPICS FIRST, date LAST
+3. Use pipes (|) to separate topics from the show name
+4. Keep under 60 characters if possible (Google truncates longer titles)
+5. NO emojis in the title
+6. Include "Matt and Bob" at the end with the date
+
+EXAMPLES:
+- "Carlos Mencia Tax Arrest, TSA Ranch Ban | Matt and Bob June 19, 2026"
+- "Tom Petty 50th Anniversary, Rolling Stones Album | Matt and Bob June 18, 2026"
+- "Bobs Late, Sunscreen Conspiracies | Matt and Bob June 17, 2026"
+
+OUTPUT: Just the title, nothing else."""
+
+
 # ============================================================================
 # UTILITY FUNCTIONS
 # ============================================================================
@@ -567,6 +588,34 @@ def generate_tldr(section_results: dict) -> str:
         return ""
 
 
+
+
+def generate_seo_title(tldr_text, episode_title):
+    """Generate SEO-optimized title from TL;DR."""
+    log("Generating SEO title...")
+    
+    # Extract date from episode title (e.g., "Matt and Bob 06-19-26...")
+    date_match = re.search(r'(\d{1,2}-\d{1,2}-\d{2})', episode_title)
+    episode_date = date_match.group(1) if date_match else datetime.now().strftime("%m-%d-%y")
+    
+    # Format date nicely
+    try:
+        dt = datetime.strptime(episode_date, "%m-%d-%y")
+        formatted_date = dt.strftime("%B %d, %Y")
+    except:
+        formatted_date = episode_date
+    
+    prompt = PROMPT_SEO_TITLE.format(tldr=tldr_text)
+    
+    try:
+        title = query_claude(prompt)
+        title = title.strip().strip('"').strip("'")
+        log(f"SEO title generated: {title}")
+        return title
+    except Exception as e:
+        log(f"Error generating SEO title: {e}")
+        return f"Matt and Bob {formatted_date}"
+
 def analyze_transcript(transcript: str, episode_title: str) -> dict:
     """Analyze full transcript with Claude, section by section."""
     log("Splitting transcript into sections...")
@@ -889,8 +938,12 @@ def run_pipeline():
     
     log(f"Analysis saved: {output_path}")
     
-    # Auto-publish to WordPress
-    post_title = f"Matt & Bob {datetime.now().strftime('%m-%d-%Y')} - {episode['title']}"
+    # Auto-publish to WordPress with SEO title
+    tldr_text = analysis.get("tldr", "")
+    if tldr_text:
+        post_title = generate_seo_title(tldr_text, episode["title"])
+    else:
+        post_title = f"Matt & Bob {datetime.now().strftime('%m-%d-%Y')} - {episode['title']}"
     mp3_filename = Path(audio_path).name
     post_content = format_post_content(analysis, episode, mp3_filename)
     
@@ -944,7 +997,12 @@ def approve_and_post():
     analysis = data["analysis"]
     audio_path = data.get("audio_path", "")
     
-    post_title = f"Matt & Bob {datetime.now().strftime('%m-%d-%Y')} - {episode['title']}"
+    # Generate SEO title
+    tldr_text = analysis.get("tldr", "")
+    if tldr_text:
+        post_title = generate_seo_title(tldr_text, episode["title"])
+    else:
+        post_title = f"Matt & Bob {datetime.now().strftime('%m-%d-%Y')} - {episode['title']}"
     mp3_filename = Path(audio_path).name if audio_path else None
     post_content = format_post_content(analysis, episode, mp3_filename)
     
