@@ -5,12 +5,10 @@ Matt & Bob Podcast Automation Pipeline
 This script automates:
 1. Checking RSS feed for new episodes
 2. Downloading the podcast MP3
-3. Transcribing with WhisperX
+3. Transcribing with MLX Whisper (via existing transcriber)
 4. Analyzing with Claude API
 5. Sending notification for approval
 6. Posting to WordPress upon approval
-
-Author: Built with Claude
 """
 
 import os
@@ -19,37 +17,51 @@ import json
 import re
 import subprocess
 import smtplib
-import hashlib
 import time
+import shutil
 from pathlib import Path
-from datetime import datetime, timedelta
+from datetime import datetime
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from typing import Optional
 import xml.etree.ElementTree as ET
 import urllib.request
-import urllib.parse
 
 # ============================================================================
-# CONFIGURATION - Edit these values
+# CONFIGURATION
 # ============================================================================
 
 CONFIG = {
-    # Paths (adjust for your Mac Mini)
+    # Paths
     "base_dir": os.path.expanduser("~/podcast-automation"),
     "downloads_dir": os.path.expanduser("~/podcast-automation/downloads"),
     "transcripts_dir": os.path.expanduser("~/podcast-automation/transcripts"),
     "outputs_dir": os.path.expanduser("~/podcast-automation/outputs"),
+    
+    # TrueNAS backup paths (SMB mounted)
+    "truenas_audio_dir": "/Volumes/Myfiles/raw_audio",
+    "truenas_transcripts_dir": "/Volumes/Myfiles/transcripts",
+    
+    # Chappie (WordPress server) for self-hosted audio
+    "chappie_host": "chris@192.168.1.128",
+    "chappie_podcast_dir": "/mnt/podcasts",
+    "podcast_base_url": "https://bazancast.com/podcasts",
+    
+    # MLX Transcription - use existing transcriber setup
+    "mlx_transcriber_dir": "/Users/chrisbazan/Documents/podcast-transcriber",
+    "mlx_to_transcribe_dir": "/Users/chrisbazan/Documents/podcast-transcriber/to_transcribe",
+    "mlx_transcripts_dir": "/Users/chrisbazan/Documents/podcast-transcriber/transcripts",
     
     # RSS Feed
     "rss_url": "https://www.omnycontent.com/d/playlist/996e7c64-6e19-4a72-a184-ab49013497f4/694cb94c-eaaa-41d6-b929-ae19016dba19/8476ebeb-88d6-4e84-8a9e-ae19016fb4e6/podcast.rss",
     
     # Claude API
     "anthropic_api_key": os.environ.get("ANTHROPIC_API_KEY", ""),
-    "claude_model": "claude-sonnet-4-20250514",  # Good balance of speed/quality
+    "claude_model": "claude-sonnet-4-5-20250929",
+    "api_delay_seconds": 60,
     
     # WordPress
-    "wordpress_url": os.environ.get("WORDPRESS_URL", ""),  # e.g., https://yourdomain.com
+    "wordpress_url": os.environ.get("WORDPRESS_URL", ""),
     "wordpress_user": os.environ.get("WORDPRESS_USER", ""),
     "wordpress_app_password": os.environ.get("WORDPRESS_APP_PASSWORD", ""),
     
@@ -57,19 +69,15 @@ CONFIG = {
     "smtp_server": "smtp.gmail.com",
     "smtp_port": 587,
     "email_sender": os.environ.get("EMAIL_SENDER", ""),
-    "email_password": os.environ.get("EMAIL_PASSWORD", ""),  # Gmail App Password
+    "email_password": os.environ.get("EMAIL_PASSWORD", ""),
     "email_recipient": os.environ.get("EMAIL_RECIPIENT", ""),
-    
-    # WhisperX settings
-    "whisperx_model": "large-v2",
-    "whisperx_language": "en",
     
     # Processing
     "state_file": os.path.expanduser("~/podcast-automation/state.json"),
 }
 
 # ============================================================================
-# PROMPTS FOR CLAUDE - Your exact prompts from the manual process
+# PROMPTS FOR CLAUDE
 # ============================================================================
 
 SYSTEM_PROMPT = """You are analyzing transcripts from "Mornings with Matt and Bob", 
@@ -93,6 +101,16 @@ Please analyze and provide:
 
 Include timestamps in your answers where available.
 
+FORMAT YOUR RESPONSE FOR WORDPRESS with fun emojis and clean formatting:
+- Start with: # 📻 First Hour Analysis 📻
+- Use ### headers with relevant emojis for each section (e.g., ### 🌭 **Is it a Hot Dog Friday Show?**)
+- Add fun, relevant emojis throughout the text (food items get food emojis, music gets 🎸🎤, news gets 📰, etc.)
+- Use bullet points with * for lists
+- Bold important names and places with **text**
+- Include timestamps in parentheses
+- Add emojis at the end of paragraphs in summaries
+- If a section has no content, SKIP IT ENTIRELY - do not include the header or any text for that section
+
 TRANSCRIPT:
 {transcript}"""
 
@@ -114,6 +132,16 @@ Please analyze and provide:
 - Provide a 5 paragraph summary of this portion.
 
 Include timestamps in your answers where available.
+
+FORMAT YOUR RESPONSE FOR WORDPRESS with fun emojis and clean formatting:
+- Start with: # 🕙 Second Hour Analysis 🕙
+- Use ### headers with relevant emojis for each section (e.g., ### 🍕 **Food Items/Restaurants Discussed**)
+- Add fun, relevant emojis throughout the text (food items get food emojis 🍔🍕🌮, quotes get 💬, events get 🎟️, etc.)
+- Use bullet points with * for lists
+- Bold important names and places with **text**
+- Include timestamps in parentheses
+- Add emojis at the end of paragraphs in summaries
+- If a section has no content, SKIP IT ENTIRELY - do not include the header or any text for that section
 
 TRANSCRIPT:
 {transcript}"""
@@ -137,8 +165,57 @@ Please analyze and provide:
 
 Include timestamps in your answers where available.
 
+FORMAT YOUR RESPONSE FOR WORDPRESS with fun emojis and clean formatting:
+- Start with: # 🕛 Third Hour Analysis 🕛
+- Use ### headers with relevant emojis for each section (e.g., ### 🌭 **Hot Dogs in Studio**)
+- Add fun, relevant emojis throughout the text (facts get 🧠💡, callers get ☎️📞, music gets 🎸🎤, etc.)
+- Use bullet points with * for lists
+- Bold important names and places with **text**
+- Include timestamps in parentheses
+- Add emojis at the end of paragraphs in summaries
+- If a section has no content, SKIP IT ENTIRELY - do not include the header or any text for that section
+
 TRANSCRIPT:
 {transcript}"""
+
+PROMPT_TLDR = """Based on these three analysis sections from today's radio show, generate a compelling TL;DR summary.
+
+Create a 2-3 sentence summary that:
+- Highlights the most interesting/entertaining/searchable topics from the ENTIRE episode
+- Is punchy and makes someone want to listen to the full show
+- Mentions specific topics, guests, or memorable moments by name
+
+FORMAT: Start with ## 🎯 **TL;DR - Today's Highlights** and then the 2-3 sentences.
+
+SECTION 1 ANALYSIS:
+{section_1}
+
+SECTION 2 ANALYSIS:
+{section_2}
+
+SECTION 3 ANALYSIS:
+{section_3}"""
+
+PROMPT_SEO_TITLE = """Based on this TL;DR summary, generate an SEO-optimized title.
+
+TL;DR:
+{tldr}
+
+RULES:
+1. Extract the 2-3 most searchable/interesting topics mentioned
+2. Put the TOPICS FIRST, date LAST
+3. Use pipes (|) to separate topics from the show name
+4. Keep under 60 characters if possible (Google truncates longer titles)
+5. NO emojis in the title
+6. Include "Matt and Bob" at the end with the date
+
+EXAMPLES:
+- "Carlos Mencia Tax Arrest, TSA Ranch Ban | Matt and Bob June 19, 2026"
+- "Tom Petty 50th Anniversary, Rolling Stones Album | Matt and Bob June 18, 2026"
+- "Bobs Late, Sunscreen Conspiracies | Matt and Bob June 17, 2026"
+
+OUTPUT: Just the title, nothing else."""
+
 
 # ============================================================================
 # UTILITY FUNCTIONS
@@ -154,6 +231,8 @@ def ensure_dirs():
     """Create necessary directories if they don't exist."""
     for dir_key in ["base_dir", "downloads_dir", "transcripts_dir", "outputs_dir"]:
         Path(CONFIG[dir_key]).mkdir(parents=True, exist_ok=True)
+    for subdir in ['txt', 'json', 'srt', 'vtt']:
+        Path(os.path.join(CONFIG["transcripts_dir"], subdir)).mkdir(parents=True, exist_ok=True)
 
 
 def load_state() -> dict:
@@ -188,28 +267,17 @@ def fetch_rss_feed() -> str:
 
 def parse_latest_episode(rss_content: str) -> Optional[dict]:
     """Parse RSS and return latest episode info."""
-    # Handle namespaces
-    namespaces = {
-        "itunes": "http://www.itunes.com/dtds/podcast-1.0.dtd",
-        "media": "http://search.yahoo.com/mrss/",
-        "omny": "https://omny.fm/rss-extensions",
-    }
-    
-    # Remove namespace prefixes for easier parsing
     rss_clean = re.sub(r'<(/?)(\w+):', r'<\1\2_', rss_content)
-    
     root = ET.fromstring(rss_clean)
     channel = root.find("channel")
     
     if channel is None:
         return None
     
-    # Get first item (latest episode)
     item = channel.find("item")
     if item is None:
         return None
     
-    # Extract episode info
     title = item.find("title")
     pub_date = item.find("pubDate")
     enclosure = item.find("enclosure")
@@ -232,9 +300,7 @@ def is_todays_episode(episode: dict) -> bool:
     """Check if episode was published today."""
     if not episode.get("pub_date"):
         return False
-    
     try:
-        # Parse RSS date format: "Wed, 17 Dec 2025 17:40:27 +0000"
         from email.utils import parsedate_to_datetime
         pub_datetime = parsedate_to_datetime(episode["pub_date"])
         today = datetime.now().date()
@@ -250,7 +316,6 @@ def is_todays_episode(episode: dict) -> bool:
 
 def download_episode(episode: dict) -> str:
     """Download episode MP3 and return file path."""
-    # Create filename from title
     safe_title = re.sub(r'[^\w\s-]', '', episode["title"])
     safe_title = re.sub(r'\s+', '_', safe_title)
     filename = f"{safe_title}.mp3"
@@ -261,7 +326,6 @@ def download_episode(episode: dict) -> str:
         return filepath
     
     log(f"Downloading: {episode['title']}")
-    log(f"URL: {episode['audio_url']}")
     
     req = urllib.request.Request(
         episode["audio_url"],
@@ -285,50 +349,148 @@ def download_episode(episode: dict) -> str:
 # ============================================================================
 
 def transcribe_audio(audio_path: str) -> str:
-    """Transcribe audio using WhisperX and return transcript path."""
+    """Transcribe audio using MLX Whisper and return VTT path."""
     audio_filename = Path(audio_path).stem
-    output_dir = CONFIG["transcripts_dir"]
-    vtt_path = os.path.join(output_dir, f"{audio_filename}.vtt")
     
+    # Check if already transcribed in our folder
+    vtt_path = os.path.join(CONFIG["transcripts_dir"], "vtt", f"{audio_filename}.vtt")
     if os.path.exists(vtt_path):
         log(f"Transcript already exists: {vtt_path}")
         return vtt_path
     
-    log("Starting transcription with WhisperX (this will take ~1 hour)...")
-    log("Using GPU acceleration with diarization...")
+    # Check if already transcribed in MLX folder
+    mlx_vtt = os.path.join(CONFIG["mlx_transcripts_dir"], "vtt", f"{audio_filename}.vtt")
+    if os.path.exists(mlx_vtt):
+        log(f"Found existing transcript in MLX folder, copying...")
+        copy_transcripts(audio_filename)
+        return vtt_path
     
-    # Build WhisperX command
-    cmd = [
-        "whisperx",
-        audio_path,
-        "--model", CONFIG["whisperx_model"],
-        "--language", CONFIG["whisperx_language"],
-        "--output_dir", output_dir,
-        "--output_format", "all",
-        "--diarize",
-    ]
+    log("Starting transcription with MLX Whisper...")
+    log("Copying audio to transcriber folder...")
     
-    # Add HuggingFace token if available
-    hf_token = os.environ.get("HF_TOKEN")
-    if hf_token:
-        cmd.extend(["--hf_token", hf_token])
+    # Copy audio to MLX to_transcribe folder
+    dest_audio = os.path.join(CONFIG["mlx_to_transcribe_dir"], Path(audio_path).name)
+    shutil.copy2(audio_path, dest_audio)
+    
+    # Run the MLX transcriber
+    log("Running MLX transcriber (this will take ~1 hour)...")
+    
+    cmd = f'''
+    cd "{CONFIG["mlx_transcriber_dir"]}"
+    python transcribe_mlx.py
+    '''
     
     start_time = time.time()
     
     try:
         result = subprocess.run(
-            cmd,
+            ["bash", "-c", cmd],
             capture_output=True,
             text=True,
             check=True
         )
         elapsed = (time.time() - start_time) / 60
         log(f"Transcription completed in {elapsed:.1f} minutes")
+        
+        # Print output for debugging
+        if result.stdout:
+            for line in result.stdout.split('\n')[-10:]:
+                if line.strip():
+                    log(f"  {line}")
+                    
     except subprocess.CalledProcessError as e:
         log(f"Transcription failed: {e.stderr}")
         raise
     
+    # Copy transcripts to our folder
+    copy_transcripts(audio_filename)
+    
+    # Clean up the audio from to_transcribe folder
+    if os.path.exists(dest_audio):
+        os.remove(dest_audio)
+    
     return vtt_path
+
+
+def copy_transcripts(audio_filename: str):
+    """Copy all transcript formats from MLX folder to automation folder."""
+    for fmt in ['txt', 'json', 'srt', 'vtt']:
+        src = os.path.join(CONFIG["mlx_transcripts_dir"], fmt, f"{audio_filename}.{fmt}")
+        dst = os.path.join(CONFIG["transcripts_dir"], fmt, f"{audio_filename}.{fmt}")
+        if os.path.exists(src):
+            shutil.copy2(src, dst)
+            log(f"Copied {fmt}: {dst}")
+
+
+def upload_to_chappie(audio_path: str) -> bool:
+    """Upload audio file to chappie WordPress server via SCP."""
+    try:
+        filename = Path(audio_path).name
+        dest = f"{CONFIG['chappie_host']}:{CONFIG['chappie_podcast_dir']}/{filename}"
+        
+        log(f"📤 Uploading to chappie: {filename}")
+        
+        result = subprocess.run(
+            ["scp", "-o", "BatchMode=yes", "-o", "ConnectTimeout=30", audio_path, dest],
+            capture_output=True,
+            text=True,
+            timeout=300
+        )
+        
+        if result.returncode == 0:
+            log(f"✅ Uploaded to chappie: {filename}")
+            return True
+        else:
+            log(f"⚠️ Upload to chappie failed: {result.stderr}")
+            return False
+    except Exception as e:
+        log(f"⚠️ Upload to chappie failed: {e}")
+        return False
+
+
+def backup_to_truenas(audio_path: str, audio_filename: str):
+    """Backup audio and transcripts to TrueNAS with timeout."""
+    import signal
+    
+    def timeout_handler(signum, frame):
+        raise TimeoutError("Backup operation timed out")
+    
+    # Check if TrueNAS is mounted
+    if not os.path.exists("/Volumes/Myfiles"):
+        log("⚠️ TrueNAS not mounted, skipping backup")
+        return False
+    
+    try:
+        # Set 60 second timeout for entire backup operation
+        signal.signal(signal.SIGALRM, timeout_handler)
+        signal.alarm(60)
+        
+        # Backup audio file
+        audio_dest = os.path.join(CONFIG["truenas_audio_dir"], Path(audio_path).name)
+        if not os.path.exists(audio_dest):
+            shutil.copy2(audio_path, audio_dest)
+            log(f"📦 Backed up audio to TrueNAS: {audio_dest}")
+        else:
+            log(f"Audio already exists on TrueNAS: {audio_dest}")
+        
+        # Backup all transcript formats
+        for fmt in ['txt', 'json', 'srt', 'vtt']:
+            src = os.path.join(CONFIG["transcripts_dir"], fmt, f"{audio_filename}.{fmt}")
+            dst = os.path.join(CONFIG["truenas_transcripts_dir"], f"{audio_filename}.{fmt}")
+            if os.path.exists(src) and not os.path.exists(dst):
+                shutil.copy2(src, dst)
+                log(f"📦 Backed up {fmt} to TrueNAS: {dst}")
+        
+        signal.alarm(0)  # Cancel alarm
+        return True
+    except TimeoutError:
+        signal.alarm(0)
+        log(f"⚠️ Backup to TrueNAS timed out after 60 seconds - continuing anyway")
+        return False
+    except Exception as e:
+        signal.alarm(0)
+        log(f"⚠️ Backup to TrueNAS failed: {e} - continuing anyway")
+        return False
 
 
 def read_transcript(vtt_path: str) -> str:
@@ -341,16 +503,8 @@ def read_transcript(vtt_path: str) -> str:
 def split_transcript(transcript: str, num_sections: int = 3) -> list:
     """Split transcript into roughly equal sections."""
     lines = transcript.split("\n")
+    content_lines = [line for line in lines if line.strip() and not line.startswith("WEBVTT")]
     
-    # Filter out VTT metadata, keep content lines
-    content_lines = []
-    for line in lines:
-        # Skip WEBVTT header, timestamps, and empty lines for splitting purposes
-        # but we'll include timestamps in the actual content
-        if line.strip() and not line.startswith("WEBVTT"):
-            content_lines.append(line)
-    
-    # Rejoin and split by character count for roughly equal sections
     full_text = "\n".join(content_lines)
     section_length = len(full_text) // num_sections
     
@@ -359,12 +513,9 @@ def split_transcript(transcript: str, num_sections: int = 3) -> list:
     
     for i in range(num_sections):
         if i == num_sections - 1:
-            # Last section gets the remainder
             sections.append(full_text[start:])
         else:
-            # Find a good break point (end of line) near the target length
             end = start + section_length
-            # Look for newline within 500 chars of target
             newline_pos = full_text.find("\n", end - 250, end + 250)
             if newline_pos != -1:
                 end = newline_pos
@@ -378,23 +529,22 @@ def split_transcript(transcript: str, num_sections: int = 3) -> list:
 # CLAUDE API FUNCTIONS
 # ============================================================================
 
-def query_claude(prompt: str, transcript_section: str) -> str:
+def query_claude(prompt: str, transcript_section: str = None) -> str:
     """Send query to Claude API and return response."""
-    import json
-    
     api_key = CONFIG["anthropic_api_key"]
     if not api_key:
         raise ValueError("ANTHROPIC_API_KEY not set")
     
-    full_prompt = prompt.format(transcript=transcript_section)
+    if transcript_section:
+        full_prompt = prompt.format(transcript=transcript_section)
+    else:
+        full_prompt = prompt
     
     request_body = json.dumps({
         "model": CONFIG["claude_model"],
         "max_tokens": 4096,
         "system": SYSTEM_PROMPT,
-        "messages": [
-            {"role": "user", "content": full_prompt}
-        ]
+        "messages": [{"role": "user", "content": full_prompt}]
     }).encode("utf-8")
     
     req = urllib.request.Request(
@@ -410,15 +560,61 @@ def query_claude(prompt: str, transcript_section: str) -> str:
     
     log("Querying Claude API...")
     
-    with urllib.request.urlopen(req, timeout=120) as response:
+    with urllib.request.urlopen(req, timeout=180) as response:
         result = json.loads(response.read().decode("utf-8"))
     
-    # Extract text from response
     if "content" in result and len(result["content"]) > 0:
         return result["content"][0]["text"]
     
     return ""
 
+
+def generate_tldr(section_results: dict) -> str:
+    """Generate overall TL;DR from all three section analyses."""
+    log("Generating overall TL;DR...")
+    
+    tldr_prompt = PROMPT_TLDR.format(
+        section_1=section_results.get("section_1", ""),
+        section_2=section_results.get("section_2", ""),
+        section_3=section_results.get("section_3", "")
+    )
+    
+    try:
+        tldr = query_claude(tldr_prompt)
+        log("TL;DR generated successfully")
+        return tldr
+    except Exception as e:
+        log(f"Error generating TL;DR: {e}")
+        return ""
+
+
+
+
+def generate_seo_title(tldr_text, episode_title):
+    """Generate SEO-optimized title from TL;DR."""
+    log("Generating SEO title...")
+    
+    # Extract date from episode title (e.g., "Matt and Bob 06-19-26...")
+    date_match = re.search(r'(\d{1,2}-\d{1,2}-\d{2})', episode_title)
+    episode_date = date_match.group(1) if date_match else datetime.now().strftime("%m-%d-%y")
+    
+    # Format date nicely
+    try:
+        dt = datetime.strptime(episode_date, "%m-%d-%y")
+        formatted_date = dt.strftime("%B %d, %Y")
+    except:
+        formatted_date = episode_date
+    
+    prompt = PROMPT_SEO_TITLE.format(tldr=tldr_text)
+    
+    try:
+        title = query_claude(prompt)
+        title = title.strip().strip('"').strip("'")
+        log(f"SEO title generated: {title}")
+        return title
+    except Exception as e:
+        log(f"Error generating SEO title: {e}")
+        return f"Matt and Bob {formatted_date}"
 
 def analyze_transcript(transcript: str, episode_title: str) -> dict:
     """Analyze full transcript with Claude, section by section."""
@@ -430,15 +626,28 @@ def analyze_transcript(transcript: str, episode_title: str) -> dict:
     
     for i, (section, prompt) in enumerate(zip(sections, prompts), 1):
         log(f"Analyzing section {i}/3...")
+        
+        if i > 1:
+            delay = CONFIG["api_delay_seconds"]
+            log(f"Waiting {delay} seconds before next API call...")
+            time.sleep(delay)
+        
         try:
             response = query_claude(prompt, section)
             results[f"section_{i}"] = response
             log(f"Section {i} analysis complete")
-            # Small delay between API calls
-            time.sleep(2)
         except Exception as e:
             log(f"Error analyzing section {i}: {e}")
             results[f"section_{i}"] = f"Error: {e}"
+    
+    # Generate overall TL;DR from all sections
+    delay = CONFIG["api_delay_seconds"]
+    log(f"Waiting {delay} seconds before TL;DR API call...")
+    time.sleep(delay)
+    
+    tldr = generate_tldr(results)
+    if tldr:
+        results["tldr"] = tldr
     
     return {
         "title": episode_title,
@@ -482,11 +691,9 @@ def notify_for_approval(episode_title: str, analysis: dict, output_path: str):
     """Send notification with analysis for approval."""
     subject = f"🎙️ Podcast Ready for Review: {episode_title}"
     
-    # Create preview of analysis
     preview_lines = []
     for section_name, content in analysis["analysis"].items():
         preview_lines.append(f"\n=== {section_name.upper()} ===\n")
-        # First 500 chars of each section
         preview_lines.append(content[:500] + "..." if len(content) > 500 else content)
     
     body = f"""
@@ -503,13 +710,10 @@ The full analysis has been saved to:
 
 --- ACTIONS ---
 To approve and post to WordPress, run:
-    python3 podcast_pipeline.py --approve
+    python3 ~/podcast-automation/podcast_pipeline.py --approve
 
 To reject and skip this episode:
-    python3 podcast_pipeline.py --reject
-
-To view the full analysis:
-    cat "{output_path}"
+    python3 ~/podcast-automation/podcast_pipeline.py --reject
 """
     
     send_email_notification(subject, body)
@@ -531,13 +735,24 @@ URL: {post_url}
 # WORDPRESS FUNCTIONS
 # ============================================================================
 
-def format_post_content(analysis: dict, episode: dict) -> str:
+def format_post_content(analysis: dict, episode: dict, audio_filename: str = None) -> str:
     """Format analysis into WordPress post HTML."""
     html_parts = []
     
-    # Add audio embed if we have the episode link
-    if episode.get("link"):
-        # Omny.fm embed format
+    if audio_filename:
+        # Use self-hosted audio
+        audio_url = f"{CONFIG['podcast_base_url']}/{audio_filename}"
+        html_parts.append(f'''
+<div class="podcast-player">
+<audio controls style="width: 100%;">
+    <source src="{audio_url}" type="audio/mpeg">
+    Your browser does not support the audio element.
+</audio>
+</div>
+<hr>
+''')
+    elif episode.get("link"):
+        # Fallback to Omny.fm embed
         embed_url = episode["link"] + "/embed"
         html_parts.append(f'''
 <div class="podcast-player">
@@ -548,62 +763,133 @@ def format_post_content(analysis: dict, episode: dict) -> str:
 <hr>
 ''')
     
-    # Add each section's analysis
-    section_titles = [
-        "First Hour Analysis",
-        "Second Hour Analysis", 
-        "Third Hour Analysis"
-    ]
-    
-    for i, (section_key, content) in enumerate(analysis["analysis"].items()):
-        title = section_titles[i] if i < len(section_titles) else section_key
-        # Convert plain text to HTML paragraphs
-        paragraphs = content.split("\n\n")
-        formatted_content = "".join(f"<p>{p.strip()}</p>" for p in paragraphs if p.strip())
+    # Add TL;DR first if it exists
+    if "tldr" in analysis["analysis"]:
+        tldr_content = analysis["analysis"]["tldr"]
+        formatted_tldr = tldr_content
+        formatted_tldr = re.sub(r'^## (.+)$', r'<h2>\1</h2>', formatted_tldr, flags=re.MULTILINE)
+        formatted_tldr = re.sub(r'\*\*(.+?)\*\*', r'<strong>\1</strong>', formatted_tldr)
         
-        html_parts.append(f'''
-<h2>{title}</h2>
-{formatted_content}
-<hr>
-''')
+        lines = formatted_tldr.split('\n')
+        final_lines = []
+        for line in lines:
+            line = line.strip()
+            if line and not line.startswith('<'):
+                final_lines.append(f'<p>{line}</p>')
+            elif line:
+                final_lines.append(line)
+        
+        html_parts.append('\n'.join(final_lines))
+        html_parts.append('<hr>')
+    
+    # Add section analyses
+    for section_key, content in analysis["analysis"].items():
+        if section_key == "tldr":
+            continue  # Already added above
+            
+        # Convert markdown-style formatting to HTML
+        formatted = content
+        formatted = re.sub(r'^# (.+)$', r'<h1>\1</h1>', formatted, flags=re.MULTILINE)
+        formatted = re.sub(r'^### (.+)$', r'<h3>\1</h3>', formatted, flags=re.MULTILINE)
+        formatted = re.sub(r'^## (.+)$', r'<h2>\1</h2>', formatted, flags=re.MULTILINE)
+        
+        # Bold
+        formatted = re.sub(r'\*\*(.+?)\*\*', r'<strong>\1</strong>', formatted)
+        
+        # Bullet points - convert * items to HTML list
+        lines = formatted.split('\n')
+        in_list = False
+        new_lines = []
+        for line in lines:
+            if line.strip().startswith('* '):
+                if not in_list:
+                    new_lines.append('<ul>')
+                    in_list = True
+                new_lines.append(f'<li>{line.strip()[2:]}</li>')
+            else:
+                if in_list:
+                    new_lines.append('</ul>')
+                    in_list = False
+                new_lines.append(line)
+        if in_list:
+            new_lines.append('</ul>')
+        formatted = '\n'.join(new_lines)
+        
+        # Paragraphs - wrap non-HTML lines in <p> tags
+        final_lines = []
+        for line in formatted.split('\n'):
+            line = line.strip()
+            if line and not line.startswith('<'):
+                final_lines.append(f'<p>{line}</p>')
+            elif line:
+                final_lines.append(line)
+        
+        html_parts.append('\n'.join(final_lines))
+        html_parts.append('<hr>')
     
     return "\n".join(html_parts)
 
 
-def post_to_wordpress(title: str, content: str, status: str = "draft") -> dict:
+from functools import lru_cache
+
+
+@lru_cache(maxsize=8)
+def get_or_create_category(name: str) -> int:
+    """Look up a WordPress category ID by name, creating it if it doesn't exist."""
+    import requests
+
+    api_url = f"{CONFIG['wordpress_url'].rstrip('/')}/wp-json/wp/v2/categories"
+    auth = (CONFIG['wordpress_user'], CONFIG['wordpress_app_password'])
+
+    resp = requests.get(api_url, params={"search": name, "per_page": 100}, auth=auth, timeout=30)
+    resp.raise_for_status()
+    for cat in resp.json():
+        if cat["name"].lower() == name.lower():
+            return cat["id"]
+
+    log(f"Category '{name}' not found, creating it...")
+    create_resp = requests.post(api_url, json={"name": name}, auth=auth, timeout=30)
+    create_resp.raise_for_status()
+    new_id = create_resp.json()["id"]
+    log(f"Created category '{name}' (id {new_id})")
+    return new_id
+
+
+def post_to_wordpress(title: str, content: str, status: str = "draft", category: str = "Matt and Bob") -> dict:
     """Create WordPress post via REST API."""
     if not all([CONFIG["wordpress_url"], CONFIG["wordpress_user"], CONFIG["wordpress_app_password"]]):
         raise ValueError("WordPress credentials not configured")
-    
-    # Prepare auth
-    import base64
-    credentials = f"{CONFIG['wordpress_user']}:{CONFIG['wordpress_app_password']}"
-    encoded_credentials = base64.b64encode(credentials.encode()).decode()
-    
-    # Create post
+
+    import requests
+
     api_url = f"{CONFIG['wordpress_url'].rstrip('/')}/wp-json/wp/v2/posts"
-    
-    post_data = json.dumps({
+
+    log(f"Posting to WordPress ({status})...")
+
+    try:
+        category_id = get_or_create_category(category)
+        categories = [category_id]
+    except Exception as e:
+        log(f"Could not resolve category '{category}', posting without one: {e}")
+        categories = []
+
+    payload = {
         "title": title,
         "content": content,
-        "status": status,  # "draft" or "publish"
-    }).encode("utf-8")
-    
-    req = urllib.request.Request(
+        "status": status,
+    }
+    if categories:
+        payload["categories"] = categories
+
+    response = requests.post(
         api_url,
-        data=post_data,
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": f"Basic {encoded_credentials}",
-        },
-        method="POST"
+        auth=(CONFIG['wordpress_user'], CONFIG['wordpress_app_password']),
+        json=payload,
+        timeout=60
     )
-    
-    log(f"Posting to WordPress ({status})...")
-    
-    with urllib.request.urlopen(req, timeout=60) as response:
-        result = json.loads(response.read().decode("utf-8"))
-    
+    response.raise_for_status()
+    result = response.json()
+
     log(f"Post created: {result.get('link', 'No link')}")
     return result
 
@@ -617,7 +903,6 @@ def run_pipeline():
     ensure_dirs()
     state = load_state()
     
-    # Step 1: Check RSS feed
     log("=" * 60)
     log("PODCAST AUTOMATION PIPELINE")
     log("=" * 60)
@@ -636,31 +921,38 @@ def run_pipeline():
     log(f"Latest episode: {episode['title']}")
     log(f"Published: {episode['pub_date']}")
     
-    # Check if already processed
     if episode["guid"] in state["processed_episodes"]:
         log("Episode already processed, skipping")
         return
     
-    # Check if it's today's episode
     if not is_todays_episode(episode):
         log("Latest episode is not from today, skipping")
         return
     
-    # Step 2: Download
+    # Download
     try:
         audio_path = download_episode(episode)
     except Exception as e:
         log(f"Download failed: {e}")
         return
     
-    # Step 3: Transcribe
+    # Transcribe
     try:
         transcript_path = transcribe_audio(audio_path)
     except Exception as e:
         log(f"Transcription failed: {e}")
         return
     
-    # Step 4: Read and analyze transcript
+    # Get audio filename for backups
+    audio_filename = Path(audio_path).stem
+    
+    # Backup to TrueNAS
+    backup_to_truenas(audio_path, audio_filename)
+    
+    # Upload to chappie (WordPress server)
+    upload_to_chappie(audio_path)
+    
+    # Analyze
     try:
         transcript = read_transcript(transcript_path)
         analysis = analyze_transcript(transcript, episode["title"])
@@ -668,11 +960,10 @@ def run_pipeline():
         log(f"Analysis failed: {e}")
         return
     
-    # Step 5: Save analysis and notify for approval
-    output_filename = f"{datetime.now().strftime('%Y-%m-%d')}_{Path(audio_path).stem}_analysis.json"
+    # Save analysis
+    output_filename = f"{datetime.now().strftime('%Y-%m-%d')}_{audio_filename}_analysis.json"
     output_path = os.path.join(CONFIG["outputs_dir"], output_filename)
     
-    # Save full analysis
     with open(output_path, "w") as f:
         json.dump({
             "episode": episode,
@@ -683,21 +974,41 @@ def run_pipeline():
     
     log(f"Analysis saved: {output_path}")
     
-    # Update state with pending approval
-    state["pending_approval"] = {
-        "output_path": output_path,
-        "episode": episode,
-        "timestamp": datetime.now().isoformat(),
-    }
-    save_state(state)
+    # Auto-publish to WordPress with SEO title
+    tldr_text = analysis.get("tldr", "")
+    if tldr_text:
+        post_title = generate_seo_title(tldr_text, episode["title"])
+    else:
+        post_title = f"Matt & Bob {datetime.now().strftime('%m-%d-%Y')} - {episode['title']}"
+    mp3_filename = Path(audio_path).name
+    post_content = format_post_content(analysis, episode, mp3_filename)
     
-    # Send notification
-    notify_for_approval(episode["title"], analysis, output_path)
-    
-    log("=" * 60)
-    log("Pipeline complete! Check your email for approval.")
-    log(f"Run 'python3 podcast_pipeline.py --approve' to post")
-    log("=" * 60)
+    try:
+        result = post_to_wordpress(post_title, post_content, status="publish")
+        post_url = result.get("link", "")
+        
+        # Mark as processed
+        state["processed_episodes"].append(episode["guid"])
+        state["pending_approval"] = None
+        save_state(state)
+        
+        # Send success notification
+        notify_posted(episode["title"], post_url)
+        
+        log("=" * 60)
+        log(f"✅ Pipeline complete! Post published: {post_url}")
+        log("=" * 60)
+        
+    except Exception as e:
+        log(f"Failed to post to WordPress: {e}")
+        # Still save as pending in case we need to retry
+        state["pending_approval"] = {
+            "output_path": output_path,
+            "episode": episode,
+            "timestamp": datetime.now().isoformat(),
+        }
+        save_state(state)
+        notify_for_approval(episode["title"], analysis, output_path)
 
 
 def approve_and_post():
@@ -715,29 +1026,31 @@ def approve_and_post():
         log(f"Analysis file not found: {output_path}")
         return
     
-    # Load the analysis
     with open(output_path) as f:
         data = json.load(f)
     
     episode = data["episode"]
     analysis = data["analysis"]
+    audio_path = data.get("audio_path", "")
     
-    # Format and post
-    post_title = f"Matt & Bob {datetime.now().strftime('%m-%d-%Y')} - {episode['title']}"
-    post_content = format_post_content(analysis, episode)
+    # Generate SEO title
+    tldr_text = analysis.get("tldr", "")
+    if tldr_text:
+        post_title = generate_seo_title(tldr_text, episode["title"])
+    else:
+        post_title = f"Matt & Bob {datetime.now().strftime('%m-%d-%Y')} - {episode['title']}"
+    mp3_filename = Path(audio_path).name if audio_path else None
+    post_content = format_post_content(analysis, episode, mp3_filename)
     
     try:
         result = post_to_wordpress(post_title, post_content, status="publish")
         post_url = result.get("link", "")
         
-        # Update state
         state["processed_episodes"].append(episode["guid"])
         state["pending_approval"] = None
         save_state(state)
         
-        # Notify success
         notify_posted(episode["title"], post_url)
-        
         log(f"Successfully posted: {post_url}")
         
     except Exception as e:
@@ -755,7 +1068,6 @@ def reject_pending():
     pending = state["pending_approval"]
     episode = pending.get("episode", {})
     
-    # Mark as processed but don't post
     if episode.get("guid"):
         state["processed_episodes"].append(episode["guid"])
     state["pending_approval"] = None
@@ -769,39 +1081,46 @@ def check_config():
     log("Checking configuration...")
     
     issues = []
+    warnings = []
     
     if not CONFIG["anthropic_api_key"]:
         issues.append("ANTHROPIC_API_KEY not set")
-    
     if not CONFIG["wordpress_url"]:
         issues.append("WORDPRESS_URL not set")
-    
     if not CONFIG["wordpress_user"]:
         issues.append("WORDPRESS_USER not set")
-        
     if not CONFIG["wordpress_app_password"]:
         issues.append("WORDPRESS_APP_PASSWORD not set")
-    
     if not CONFIG["email_sender"]:
-        issues.append("EMAIL_SENDER not set (notifications won't work)")
+        issues.append("EMAIL_SENDER not set")
+    if not os.path.exists(CONFIG["mlx_transcriber_dir"]):
+        issues.append(f"MLX transcriber not found: {CONFIG['mlx_transcriber_dir']}")
+    
+    # Check TrueNAS mount (warning, not error)
+    if not os.path.exists("/Volumes/Myfiles"):
+        warnings.append("TrueNAS not mounted at /Volumes/Myfiles - backups will be skipped")
+    else:
+        if not os.path.exists(CONFIG["truenas_audio_dir"]):
+            warnings.append(f"TrueNAS audio dir not found: {CONFIG['truenas_audio_dir']}")
+        if not os.path.exists(CONFIG["truenas_transcripts_dir"]):
+            warnings.append(f"TrueNAS transcripts dir not found: {CONFIG['truenas_transcripts_dir']}")
     
     if issues:
         log("Configuration issues found:")
         for issue in issues:
             log(f"  ❌ {issue}")
-        log("\nSet these in your environment or .env file")
         return False
+    
+    if warnings:
+        log("Warnings:")
+        for warning in warnings:
+            log(f"  ⚠️ {warning}")
     
     log("✅ Configuration looks good!")
     return True
 
 
-# ============================================================================
-# COMMAND LINE INTERFACE
-# ============================================================================
-
 def print_usage():
-    """Print usage information."""
     print("""
 Matt & Bob Podcast Automation Pipeline
 
@@ -811,21 +1130,11 @@ Usage:
     python3 podcast_pipeline.py --reject     Reject pending without posting
     python3 podcast_pipeline.py --check      Check configuration
     python3 podcast_pipeline.py --help       Show this help
-
-Environment Variables (set in .env or export):
-    ANTHROPIC_API_KEY       Your Claude API key
-    WORDPRESS_URL           Your WordPress site URL (https://...)
-    WORDPRESS_USER          WordPress username
-    WORDPRESS_APP_PASSWORD  WordPress application password
-    EMAIL_SENDER            Gmail address for notifications
-    EMAIL_PASSWORD          Gmail app password
-    EMAIL_RECIPIENT         Where to send notifications
-    HF_TOKEN                HuggingFace token (for diarization)
 """)
 
 
 if __name__ == "__main__":
-    # Load .env file if it exists
+    # Load .env file
     env_file = os.path.join(CONFIG["base_dir"], ".env")
     if os.path.exists(env_file):
         with open(env_file) as f:
@@ -834,7 +1143,6 @@ if __name__ == "__main__":
                 if line and not line.startswith("#") and "=" in line:
                     key, value = line.split("=", 1)
                     os.environ[key.strip()] = value.strip().strip('"\'')
-        # Reload config from environment
         CONFIG["anthropic_api_key"] = os.environ.get("ANTHROPIC_API_KEY", "")
         CONFIG["wordpress_url"] = os.environ.get("WORDPRESS_URL", "")
         CONFIG["wordpress_user"] = os.environ.get("WORDPRESS_USER", "")
@@ -843,7 +1151,6 @@ if __name__ == "__main__":
         CONFIG["email_password"] = os.environ.get("EMAIL_PASSWORD", "")
         CONFIG["email_recipient"] = os.environ.get("EMAIL_RECIPIENT", "")
     
-    # Parse command line
     if len(sys.argv) > 1:
         arg = sys.argv[1]
         if arg == "--approve":
