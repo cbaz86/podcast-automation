@@ -975,7 +975,7 @@ def run_pipeline():
     log(f"Analysis saved: {output_path}")
     
     # Auto-publish to WordPress with SEO title
-    tldr_text = analysis.get("tldr", "")
+    tldr_text = analysis.get("analysis", {}).get("tldr", "")
     if tldr_text:
         post_title = generate_seo_title(tldr_text, episode["title"])
     else:
@@ -1034,7 +1034,7 @@ def approve_and_post():
     audio_path = data.get("audio_path", "")
     
     # Generate SEO title
-    tldr_text = analysis.get("tldr", "")
+    tldr_text = analysis.get("analysis", {}).get("tldr", "")
     if tldr_text:
         post_title = generate_seo_title(tldr_text, episode["title"])
     else:
