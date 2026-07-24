@@ -610,6 +610,14 @@ def generate_seo_title(tldr_text, episode_title):
     try:
         title = query_claude(prompt)
         title = title.strip().strip('"').strip("'")
+        
+        # Ensure date is included at the end
+        if formatted_date not in title and "202" not in title:
+            # Remove trailing "Matt and Bob" if present, then add with date
+            if title.endswith("Matt and Bob"):
+                title = title[:-12].rstrip(" |")
+            title = f"{title} | Matt and Bob {formatted_date}"
+        
         log(f"SEO title generated: {title}")
         return title
     except Exception as e:

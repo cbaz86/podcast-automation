@@ -24,3 +24,5 @@ mlx_transcriber.log
 radio_rag/venv/
 radio_rag/__pycache__/
 *.pyc
+stream_recordings/
+radio_rag/streamlit_error.log
