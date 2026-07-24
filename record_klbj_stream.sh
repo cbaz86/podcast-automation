@@ -3,7 +3,7 @@
 # Cron: 58 5 * * 1-5
 
 STREAM_URL="https://playerservices.streamtheworld.com/api/livestream-redirect/KLBJFM.mp3"
-DURATION_SECONDS=7620  # 127 min (5:58 AM - 10:05 AM)
+DURATION_SECONDS=14820  # 247 min (5:58 AM - 10:05 AM)
 BASE_DIR="$HOME/podcast-automation"
 RECORDINGS_DIR="$BASE_DIR/stream_recordings"
 LOG_FILE="$BASE_DIR/logs/stream_recorder.log"
