@@ -2,7 +2,7 @@
 # Records KLBJ-FM 93.7 weekday mornings (6:00-10:40 AM CT)
 # Cron: 58 5 * * 1-5
 
-STREAM_URL="https://playerservices.streamtheworld.com/api/livestream-redirect/KLBJFM.mp3"
+STREAM_URL="https://waterloo.streamguys1.com/klbj-fm/playlist.m3u8"
 DURATION_SECONDS=15420  # 257 min (5:58 AM - 10:15 AM)
 BASE_DIR="$HOME/podcast-automation"
 RECORDINGS_DIR="$BASE_DIR/stream_recordings"
@@ -43,7 +43,7 @@ touch "$LOCK_FILE"
     -reconnect_delay_max 30 \
     -i "$STREAM_URL" \
     -t "$DURATION_SECONDS" \
-    -acodec copy \
+    -acodec libmp3lame -q:a 4 \
     -y \
     "$OUTPUT_FILE" >> "$LOG_FILE" 2>&1
 
