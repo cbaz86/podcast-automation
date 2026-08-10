@@ -3,7 +3,7 @@
 # Cron: 58 5 * * 1-5
 
 STREAM_URL="https://waterloo.streamguys1.com/klbj-fm/playlist.m3u8"
-DURATION_SECONDS=15420  # 257 min (5:58 AM - 10:15 AM)
+DURATION_SECONDS=16020  # 267 min (5:58 AM - 10:25 AM)
 BASE_DIR="$HOME/podcast-automation"
 RECORDINGS_DIR="$BASE_DIR/stream_recordings"
 LOG_FILE="$BASE_DIR/logs/stream_recorder.log"
