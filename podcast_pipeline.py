@@ -344,6 +344,137 @@ def download_episode(episode: dict) -> str:
     return filepath
 
 
+def try_apple_podcasts_fallback():
+    """Try to download today's episode from KLBJ/streamguys, then Apple Podcasts."""
+    import subprocess
+    from datetime import datetime
+    import re
+    
+    today = datetime.now()
+    date_pattern = today.strftime("%m-%d-%y")
+    safe_date = today.strftime("%m-%d-%y")
+    filename = f"Matt_and_Bob_{safe_date}.mp3"
+    download_filepath = os.path.join(CONFIG["downloads_dir"], filename)
+    
+    if os.path.exists(download_filepath):
+        log(f"Episode already downloaded: {filename}")
+        episode = {
+            "title": f"Matt and Bob {safe_date}",
+            "guid": f"klbj-{today.strftime('%Y%m%d')}",
+            "pub_date": today.strftime("%a, %d %b %Y"),
+            "link": "",
+            "audio_url": ""
+        }
+        return (download_filepath, episode)
+    
+    # Try KLBJ/streamguys first
+    log("Checking KLBJ website for today's episode...")
+    try:
+        result = subprocess.run(
+            ["curl", "-s", "-A", "Mozilla/5.0", "https://www.klbjfm.com/podcasts/"],
+            capture_output=True, text=True, timeout=30
+        )
+        
+        if result.returncode == 0:
+            # Look for streamguys URLs with today's date (format: 08-10-26 or 8-10-26)
+            date_nodash = today.strftime("%m-%d-%y")
+            date_alt = today.strftime("%-m-%-d-%y")
+            
+            # Find streamguys MP3 URLs
+            urls = re.findall(r'(https://waterloo-od\.streamguys1\.com/matt-and-bob/[^"\s]+\.mp3)', result.stdout)
+            
+            episode_url = None
+            for url in urls:
+                if date_nodash.replace("-", "") in url or date_nodash in url or date_alt in url:
+                    episode_url = url
+                    break
+                # Also check format like "MattandBob08-10-26" 
+                date_compact = today.strftime("%m-%d-%y")
+                if date_compact in url:
+                    episode_url = url
+                    break
+            
+            if episode_url:
+                log(f"Found today's episode on KLBJ: {episode_url}")
+                log("Downloading from KLBJ/streamguys...")
+                
+                dl_result = subprocess.run(
+                    ["curl", "-A", "Mozilla/5.0", "-L", "-o", download_filepath, episode_url],
+                    capture_output=True, text=True, timeout=900
+                )
+                
+                if dl_result.returncode == 0 and os.path.exists(download_filepath):
+                    file_size = os.path.getsize(download_filepath)
+                    if file_size > 1000000:  # At least 1MB
+                        log(f"Downloaded from KLBJ: {download_filepath} ({file_size // 1024 // 1024}MB)")
+                        episode = {
+                            "title": f"Matt and Bob {safe_date}",
+                            "guid": f"klbj-{today.strftime('%Y%m%d')}",
+                            "pub_date": today.strftime("%a, %d %b %Y"),
+                            "link": episode_url,
+                            "audio_url": episode_url
+                        }
+                        return (download_filepath, episode)
+                    else:
+                        log(f"Downloaded file too small ({file_size} bytes), trying Apple...")
+                        os.remove(download_filepath)
+    except Exception as e:
+        log(f"KLBJ check failed: {e}")
+    
+    # Fall back to Apple Podcasts
+    log("Checking Apple Podcasts for today's episode...")
+    try:
+        podcast_url = "https://podcasts.apple.com/us/podcast/mornings-with-matt-and-bob/id1606920968"
+        result = subprocess.run(
+            ["curl", "-s", podcast_url],
+            capture_output=True, text=True, timeout=30
+        )
+        
+        if result.returncode != 0:
+            log("Failed to fetch Apple Podcasts page")
+            return None
+        
+        date_pattern_alt = today.strftime("%-m-%-d-%y")
+        urls = re.findall(r'href="(https://podcasts\.apple\.com/us/podcast/[^"]*)"', result.stdout)
+        
+        episode_url = None
+        for url in urls:
+            if date_pattern in url or date_pattern_alt in url:
+                episode_url = url
+                break
+        
+        if not episode_url:
+            log(f"No episode found for today ({date_pattern}) on Apple Podcasts")
+            return None
+        
+        log(f"Found today's episode on Apple: {episode_url}")
+        log("Downloading from Apple Podcasts...")
+        
+        result = subprocess.run(
+            ["yt-dlp", "-o", download_filepath, episode_url],
+            capture_output=True, text=True, timeout=600
+        )
+        
+        if result.returncode != 0 or not os.path.exists(download_filepath):
+            log(f"Apple download failed: {result.stderr}")
+            return None
+        
+        log(f"Downloaded: {download_filepath}")
+        
+        episode = {
+            "title": f"Matt and Bob {safe_date}",
+            "guid": f"apple-{today.strftime('%Y%m%d')}",
+            "pub_date": today.strftime("%a, %d %b %Y"),
+            "link": episode_url,
+            "audio_url": episode_url
+        }
+        return (download_filepath, episode)
+        
+    except Exception as e:
+        log(f"Apple Podcasts fallback error: {e}")
+        return None
+
+
 # ============================================================================
 # TRANSCRIPTION FUNCTIONS
 # ============================================================================
@@ -929,20 +1060,27 @@ def run_pipeline():
     log(f"Latest episode: {episode['title']}")
     log(f"Published: {episode['pub_date']}")
     
-    if episode["guid"] in state["processed_episodes"]:
+    if not is_todays_episode(episode):
+        log("Latest episode is not from today, trying Apple Podcasts...")
+        apple_result = try_apple_podcasts_fallback()
+        if apple_result:
+            audio_path, episode = apple_result
+            # Continue with the downloaded file
+        else:
+            log("No new episode found on Apple Podcasts either, skipping")
+            return
+    elif episode["guid"] in state["processed_episodes"]:
         log("Episode already processed, skipping")
         return
+    else:
+        # Download from Omny RSS
+        try:
+            audio_path = download_episode(episode)
+        except Exception as e:
+            log(f"Download failed: {e}")
+            return
     
-    if not is_todays_episode(episode):
-        log("Latest episode is not from today, skipping")
-        return
-    
-    # Download
-    try:
-        audio_path = download_episode(episode)
-    except Exception as e:
-        log(f"Download failed: {e}")
-        return
+    # Download handled above
     
     # Transcribe
     try:
