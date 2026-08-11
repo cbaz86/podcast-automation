@@ -360,7 +360,7 @@ def try_apple_podcasts_fallback():
         log(f"Episode already downloaded: {filename}")
         episode = {
             "title": f"Matt and Bob {safe_date}",
-            "guid": f"klbj-{today.strftime('%Y%m%d')}",
+            "guid": f"fallback-{today.strftime('%Y%m%d')}",
             "pub_date": today.strftime("%a, %d %b %Y"),
             "link": "",
             "audio_url": ""
@@ -409,7 +409,7 @@ def try_apple_podcasts_fallback():
                         log(f"Downloaded from KLBJ: {download_filepath} ({file_size // 1024 // 1024}MB)")
                         episode = {
                             "title": f"Matt and Bob {safe_date}",
-                            "guid": f"klbj-{today.strftime('%Y%m%d')}",
+                            "guid": f"fallback-{today.strftime('%Y%m%d')}",
                             "pub_date": today.strftime("%a, %d %b %Y"),
                             "link": episode_url,
                             "audio_url": episode_url
@@ -463,7 +463,7 @@ def try_apple_podcasts_fallback():
         
         episode = {
             "title": f"Matt and Bob {safe_date}",
-            "guid": f"apple-{today.strftime('%Y%m%d')}",
+            "guid": f"fallback-{today.strftime('%Y%m%d')}",
             "pub_date": today.strftime("%a, %d %b %Y"),
             "link": episode_url,
             "audio_url": episode_url
