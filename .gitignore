@@ -26,3 +26,10 @@ radio_rag/__pycache__/
 *.pyc
 stream_recordings/
 radio_rag/streamlit_error.log
+
+# Transcript and audio outputs
+*.vtt
+*.srt
+*.mp3
+db_vtt/
+shows.json
