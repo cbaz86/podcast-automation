@@ -1051,7 +1051,39 @@ def run_pipeline():
         episode = parse_latest_episode(rss_content)
     except Exception as e:
         log(f"Failed to fetch RSS: {e}")
-        return
+        log("Trying KLBJ/Apple fallback...")
+        apple_result = try_apple_podcasts_fallback()
+        if apple_result:
+            audio_path, episode = apple_result
+            # Skip to transcription since we already have the audio
+            try:
+                transcript_path = transcribe_audio(audio_path)
+            except Exception as e:
+                log(f"Transcription failed: {e}")
+                return
+            audio_filename = Path(audio_path).stem
+            backup_to_truenas(audio_path, audio_filename)
+            upload_to_chappie(audio_path)
+            transcript = read_transcript(transcript_path)
+            analysis = analyze_transcript(transcript, episode["title"])
+            save_analysis(episode, analysis)
+            tldr_text = analysis.get("analysis", {}).get("tldr", "")
+            if tldr_text:
+                post_title = generate_seo_title(tldr_text, episode["title"])
+            else:
+                post_title = episode["title"]
+            post_content = format_post_content(analysis, episode, Path(audio_path).name)
+            result = post_to_wordpress(post_title, post_content, status="publish")
+            state["processed_episodes"].append(episode["guid"])
+            save_state(state)
+            send_email_notification(episode, result.get("link", ""))
+            log(f"============================================================")
+            log(f"✅ Pipeline complete! Post published: {result.get('link', '')}")
+            log(f"============================================================")
+            return
+        else:
+            log("No episode found via fallback either, skipping")
+            return
     
     if not episode:
         log("No episode found in RSS feed")
