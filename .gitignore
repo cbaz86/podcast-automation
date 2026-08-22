@@ -33,3 +33,12 @@ radio_rag/streamlit_error.log
 *.mp3
 db_vtt/
 shows.json
+
+# D&B archive data
+*.vtt
+*.srt
+db_vtt/
+shows.json
+outputs/dudley_bob/
+db_audio_map.json
+db_preview*.html
