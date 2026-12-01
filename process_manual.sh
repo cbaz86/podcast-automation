@@ -115,10 +115,23 @@ post_content = pp.format_post_content(analysis, episode, mp3_filename)
 result = pp.post_to_wordpress(post_title, post_content, status='publish')
 print(f'Posted: {result.get("link", "")}')
 
-# Add RSS GUID to state.json to prevent duplicate processing
+# Add fallback date marker AND RSS GUID to state.json to prevent duplicate processing
+from datetime import datetime
+fallback_guid = f"fallback-{datetime.now().strftime('%Y%m%d')}"
+try:
+    with open('state.json', 'r') as f:
+        state = json.load(f)
+    if fallback_guid not in state['processed_episodes']:
+        state['processed_episodes'].append(fallback_guid)
+        with open('state.json', 'w') as f:
+            json.dump(state, f, indent=2)
+        print(f'Added fallback GUID: {fallback_guid}')
+except Exception as e:
+    print(f'Warning: Could not add fallback GUID: {e}')
+
 print('Fetching RSS GUID...')
 try:
-    rss_url = 'https://www.omnycontent.com/d/playlist/996e7c64-6e19-4a72-a184-ab49013497f4/694cb94c-eaaa-41d6-b929-ae19016dba19/8476ebeb-88d6-4e84-8a9e-ae19016fb4e6/podcast.rss'
+    rss_url = 'https://waterloo-rss.streamguys1.com/matt-and-bob/mornings-with-matt-and-bob-itunes.xml'
     with urllib.request.urlopen(rss_url, timeout=30) as response:
         rss_content = response.read().decode('utf-8')
     # Find first GUID (latest episode)

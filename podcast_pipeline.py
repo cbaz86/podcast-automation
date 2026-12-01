@@ -53,11 +53,11 @@ CONFIG = {
     "mlx_transcripts_dir": "/Users/chrisbazan/Documents/podcast-transcriber/transcripts",
     
     # RSS Feed
-    "rss_url": "https://www.omnycontent.com/d/playlist/996e7c64-6e19-4a72-a184-ab49013497f4/694cb94c-eaaa-41d6-b929-ae19016dba19/8476ebeb-88d6-4e84-8a9e-ae19016fb4e6/podcast.rss",
+    "rss_url": "https://waterloo-rss.streamguys1.com/matt-and-bob/mornings-with-matt-and-bob-itunes.xml",
     
     # Claude API
     "anthropic_api_key": os.environ.get("ANTHROPIC_API_KEY", ""),
-    "claude_model": "claude-sonnet-4-5-20250929",
+    "claude_model": "claude-sonnet-5-5",
     "api_delay_seconds": 60,
     
     # WordPress
@@ -259,7 +259,7 @@ def fetch_rss_feed() -> str:
     log("Fetching RSS feed...")
     req = urllib.request.Request(
         CONFIG["rss_url"],
-        headers={"User-Agent": "PodcastAutomation/1.0"}
+        headers={"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"}
     )
     with urllib.request.urlopen(req, timeout=30) as response:
         return response.read().decode("utf-8")
@@ -329,7 +329,7 @@ def download_episode(episode: dict) -> str:
     
     req = urllib.request.Request(
         episode["audio_url"],
-        headers={"User-Agent": "PodcastAutomation/1.0"}
+        headers={"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"}
     )
     
     with urllib.request.urlopen(req, timeout=300) as response:
@@ -928,6 +928,25 @@ def format_post_content(analysis: dict, episode: dict, audio_filename: str = Non
             
         # Convert markdown-style formatting to HTML
         formatted = content
+
+
+        # Remove any prompt leakage (Claude sometimes echoes instructions)
+        formatted = re.sub(r"Human:.*?(?=\n\n|\n#|$)", "", formatted, flags=re.DOTALL)
+
+        # Remove duplicate section headers (Claude sometimes repeats itself)
+        if "# 🕛 Third Hour" in formatted:
+            parts = formatted.split("# 🕛 Third Hour")
+            if len(parts) > 2:
+                formatted = "# 🕛 Third Hour" + parts[1]
+        if "# 🕙 Second Hour" in formatted:
+            parts = formatted.split("# 🕙 Second Hour")
+            if len(parts) > 2:
+                formatted = "# 🕙 Second Hour" + parts[1]
+        if "# 📻 First Hour" in formatted:
+            parts = formatted.split("# 📻 First Hour")
+            if len(parts) > 2:
+                formatted = "# 📻 First Hour" + parts[1]
+
         formatted = re.sub(r'^# (.+)$', r'<h1>\1</h1>', formatted, flags=re.MULTILINE)
         formatted = re.sub(r'^### (.+)$', r'<h3>\1</h3>', formatted, flags=re.MULTILINE)
         formatted = re.sub(r'^## (.+)$', r'<h2>\1</h2>', formatted, flags=re.MULTILINE)
@@ -1066,7 +1085,17 @@ def run_pipeline():
             upload_to_chappie(audio_path)
             transcript = read_transcript(transcript_path)
             analysis = analyze_transcript(transcript, episode["title"])
-            save_analysis(episode, analysis)
+            # Save analysis
+            output_filename = f"{datetime.now().strftime('%Y-%m-%d')}_{audio_filename}_analysis.json"
+            output_path = os.path.join(CONFIG["outputs_dir"], output_filename)
+            with open(output_path, "w") as f:
+                json.dump({
+                    "episode": episode,
+                    "analysis": analysis,
+                    "audio_path": audio_path,
+                    "transcript_path": transcript_path,
+                }, f, indent=2, default=str)
+            log(f"Analysis saved: {output_path}")
             tldr_text = analysis.get("analysis", {}).get("tldr", "")
             if tldr_text:
                 post_title = generate_seo_title(tldr_text, episode["title"])
@@ -1105,6 +1134,12 @@ def run_pipeline():
         log("Episode already processed, skipping")
         return
     else:
+        # Also check if we already processed via Apple fallback today
+        from datetime import datetime
+        today_fallback = f"fallback-{datetime.now().strftime('%Y%m%d')}"
+        if today_fallback in state["processed_episodes"]:
+            log("Episode already processed via Apple Podcasts fallback today, skipping")
+            return
         # Download from Omny RSS
         try:
             audio_path = download_episode(episode)
