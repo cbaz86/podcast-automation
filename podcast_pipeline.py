@@ -673,7 +673,7 @@ def query_claude(prompt: str, transcript_section: str = None) -> str:
     
     request_body = json.dumps({
         "model": CONFIG["claude_model"],
-        "max_tokens": 4096,
+        "max_tokens": 8192,
         "system": SYSTEM_PROMPT,
         "messages": [{"role": "user", "content": full_prompt}]
     }).encode("utf-8")
@@ -695,7 +695,7 @@ def query_claude(prompt: str, transcript_section: str = None) -> str:
         result = json.loads(response.read().decode("utf-8"))
     
     if "content" in result and len(result["content"]) > 0:
-        return result["content"][0]["text"]
+        return next((c.get("text", "") for c in result["content"] if c.get("type") == "text"), "")
     
     return ""
 
