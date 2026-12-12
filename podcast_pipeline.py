@@ -57,7 +57,7 @@ CONFIG = {
     
     # Claude API
     "anthropic_api_key": os.environ.get("ANTHROPIC_API_KEY", ""),
-    "claude_model": "claude-sonnet-5-5",
+    "claude_model": "claude-sonnet-4-6",
     "api_delay_seconds": 60,
     
     # WordPress
@@ -82,98 +82,112 @@ CONFIG = {
 
 SYSTEM_PROMPT = """You are analyzing transcripts from "Mornings with Matt and Bob", 
 a radio show on 93.7 KLBJ FM in Austin, Texas. The three main hosts are Matt Bearden, 
-Bob Fonseca, and Chuy. Provide detailed, well-organized responses. 
+Bob Fonseca, and Chuy. Provide detailed, well-organized, SEO-friendly responses.
+
+SEO GUIDELINES:
+- Use specific names, places, and topics (not vague references)
+- Include full names of celebrities, bands, restaurants, and locations
+- Write descriptive headers that include searchable keywords
+- Mention Austin, Texas references when relevant for local SEO
+
 If timestamps are present in the transcript, include them in your answers."""
 
 PROMPT_SECTION_1 = """I'm providing the first third of today's radio show transcript.
 
-Please analyze and provide:
-- Is it a Hot Dog Friday Show?
-- What food items/restaurants were talked about?
-- Were there any news stories discussed?
-- What was the "Click Click Boom" segment about? List any clickbait news mentioned.
-- Were there any funny moments or memorable quotes?
-- Were there any phone callers? Who and what was the call about?
-- Provide a 5 paragraph summary of Bob's Rock and Roll News segment.
-- Did anyone get a rock and roll shoutout/salute?
-- List all bands mentioned during Bob's Rock and Roll News segment.
-- Provide a 3 paragraph summary of this portion (excluding Bob's Rock and Roll News).
+Analyze and provide these sections (put emoji at END of each header, use standard - bullets, NO tables, NO standalone --- lines):
 
-Include timestamps in your answers where available.
+Is it a Hot Dog Friday Show? 🌭
+Food Items/Restaurants Discussed 🍔
+News Stories Discussed 📰
+Click Click Boom Segment 💥
+Funny Moments & Memorable Quotes 😂
+Phone Callers ☎️
+Bob's Rock and Roll News – 5 Paragraph Summary 🎸
+Rock and Roll Shoutout/Salute 🤘
+Bands Mentioned During Rock and Roll News 🎵
 
-FORMAT YOUR RESPONSE FOR WORDPRESS with fun emojis and clean formatting:
-- Start with: # 📻 First Hour Analysis 📻
-- Use ### headers with relevant emojis for each section (e.g., ### 🌭 **Is it a Hot Dog Friday Show?**)
-- Add fun, relevant emojis throughout the text (food items get food emojis, music gets 🎸🎤, news gets 📰, etc.)
-- Use bullet points with * for lists
-- Bold important names and places with **text**
-- Include timestamps in parentheses
-- Add emojis at the end of paragraphs in summaries
-- If a section has no content, SKIP IT ENTIRELY - do not include the header or any text for that section
+End with:
+3 Paragraph Summary of This Portion (Excluding Rock and Roll News) 📝
+Write 3 flowing paragraphs with creative subheadings (emoji at END like "The Morning Chaos 🌅"). Each paragraph 4-6 sentences covering main topics, funny moments, and vibe.
+
+FORMATTING RULES:
+- Section headers: "Header Name 🎵" (emoji at END, never beginning)
+- Use standard - bullets for lists, never – dashes
+- NO tables with | pipes
+- NO standalone --- or — horizontal lines
+- Bold names/places with **text**
+- Include timestamps like (00:15:30)
+- Skip sections with no content
+
+Start with: First Hour Analysis 📻
 
 TRANSCRIPT:
 {transcript}"""
 
 PROMPT_SECTION_2 = """I'm providing the second third of today's radio show transcript.
 
-Please analyze and provide:
-- What food items/restaurants were talked about?
-- Were there any news stories discussed?
-- Were there any predictions made?
-- Were there any interesting facts shared?
-- Was there a Toxic Tuesday segment? If so, what was the topic and hosts' take?
-- Were there any phone callers?
-- Did they eat any hot dogs in the studio? If so, who made them and what was the recipe?
-- Were there any funny or memorable quotes?
-- Were there any guests in the studio or special visitors?
-- Were there any recurring jokes or gags?
-- Was there an "ABC's of Me" segment? What questions and answers?
-- Was there a "This or That" segment? Who was asked, what questions, what answers?
-- Provide a 5 paragraph summary of this portion.
+Analyze and provide these sections (put emoji at END of each header, use standard - bullets, NO tables, NO standalone --- lines):
 
-Include timestamps in your answers where available.
+Food Items/Restaurants Discussed 🍕
+News Stories Discussed 📰
+Predictions Made 🎯
+Interesting Facts Shared 🤓
+Toxic Tuesday Segment (if applicable) ☢️
+Events and Things to Do 🎟️
+Phone Callers ☎️
+Hot Dogs in Studio 🌭
+Funny or Memorable Quotes 💬
+Guests or Special Visitors 👥
+Recurring Jokes or Gags 🔁
 
-FORMAT YOUR RESPONSE FOR WORDPRESS with fun emojis and clean formatting:
-- Start with: # 🕙 Second Hour Analysis 🕙
-- Use ### headers with relevant emojis for each section (e.g., ### 🍕 **Food Items/Restaurants Discussed**)
-- Add fun, relevant emojis throughout the text (food items get food emojis 🍔🍕🌮, quotes get 💬, events get 🎟️, etc.)
-- Use bullet points with * for lists
-- Bold important names and places with **text**
-- Include timestamps in parentheses
-- Add emojis at the end of paragraphs in summaries
-- If a section has no content, SKIP IT ENTIRELY - do not include the header or any text for that section
+End with:
+Summary 📝
+Write 5 flowing paragraphs with creative subheadings (emoji at END like "The Steak Dinner Saga 🥩"). Each paragraph 4-6 sentences with a fun, descriptive title.
+
+FORMATTING RULES:
+- Section headers: "Header Name 🎵" (emoji at END, never beginning)
+- Use standard - bullets for lists, never – dashes
+- NO tables with | pipes
+- NO standalone --- or — horizontal lines
+- Bold names/places with **text**
+- Include timestamps like (00:15:30)
+- Skip sections with no content
+
+Start with: Second Hour Analysis 🕙
 
 TRANSCRIPT:
 {transcript}"""
 
 PROMPT_SECTION_3 = """I'm providing the final third of today's radio show transcript.
 
-Please analyze and provide:
-- Did they eat any hot dogs in the studio? If so, who made them and what was the recipe?
-- What food items/restaurants were talked about?
-- Were there any news stories discussed?
-- Were there any interesting facts shared?
-- Were there any memorable moments?
-- Were there any guests on the show?
-- Were there any phone callers?
-- Was there an "ABC's of Me" segment? What questions and answers?
-- Was there a "This or That" segment? Who was asked, what questions, what answers?
-- Were there any predictions made?
-- What were the "Facts of the Day" from that segment?
-- What was the "Kick Out the Jams" segment about?
-- Provide a 5 paragraph summary of this portion.
+Analyze and provide these sections (put emoji at END of each header, use standard - bullets, NO tables, NO standalone --- lines):
 
-Include timestamps in your answers where available.
+Hot Dogs in Studio 🌭
+Food Items/Restaurants Discussed 🍔
+News Stories Discussed 📰
+Interesting Facts Shared 🧠
+Memorable Moments 🎤
+Guests 👥
+Phone Callers ☎️
+"This or That" / Trivia Segment (if applicable) 🎮
+Predictions Made 🔮
+Facts of the Day 📋
+Kick Out the Jams Segment 🎸
 
-FORMAT YOUR RESPONSE FOR WORDPRESS with fun emojis and clean formatting:
-- Start with: # 🕛 Third Hour Analysis 🕛
-- Use ### headers with relevant emojis for each section (e.g., ### 🌭 **Hot Dogs in Studio**)
-- Add fun, relevant emojis throughout the text (facts get 🧠💡, callers get ☎️📞, music gets 🎸🎤, etc.)
-- Use bullet points with * for lists
-- Bold important names and places with **text**
-- Include timestamps in parentheses
-- Add emojis at the end of paragraphs in summaries
-- If a section has no content, SKIP IT ENTIRELY - do not include the header or any text for that section
+End with:
+Five Paragraph Summary 📝
+Write 5 flowing paragraphs with creative subheadings (emoji at END like "The Big Reveal 🎭"). Each paragraph 4-6 sentences with a fun, descriptive title.
+
+FORMATTING RULES:
+- Section headers: "Header Name 🎵" (emoji at END, never beginning)
+- Use standard - bullets for lists, never – dashes
+- NO tables with | pipes
+- NO standalone --- or — horizontal lines
+- Bold names/places with **text**
+- Include timestamps like (00:15:30)
+- Skip sections with no content
+
+Start with: Third Hour Analysis 🕛
 
 TRANSCRIPT:
 {transcript}"""
