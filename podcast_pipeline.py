@@ -114,7 +114,7 @@ FORMATTING RULES:
 - Section headers: "Header Name 🎵" (emoji at END, never beginning)
 - Use standard - bullets for lists, never – dashes
 - NO tables with | pipes
-- NO standalone --- or — horizontal lines
+- NO standalone --- or — horizontal lines between sections (never output --- on its own line) between sections (never output --- on its own line)
 - Bold names/places with **text**
 - Include timestamps like (00:15:30)
 - Skip sections with no content
@@ -148,7 +148,7 @@ FORMATTING RULES:
 - Section headers: "Header Name 🎵" (emoji at END, never beginning)
 - Use standard - bullets for lists, never – dashes
 - NO tables with | pipes
-- NO standalone --- or — horizontal lines
+- NO standalone --- or — horizontal lines between sections (never output --- on its own line) between sections (never output --- on its own line)
 - Bold names/places with **text**
 - Include timestamps like (00:15:30)
 - Skip sections with no content
@@ -182,7 +182,7 @@ FORMATTING RULES:
 - Section headers: "Header Name 🎵" (emoji at END, never beginning)
 - Use standard - bullets for lists, never – dashes
 - NO tables with | pipes
-- NO standalone --- or — horizontal lines
+- NO standalone --- or — horizontal lines between sections (never output --- on its own line) between sections (never output --- on its own line)
 - Bold names/places with **text**
 - Include timestamps like (00:15:30)
 - Skip sections with no content
