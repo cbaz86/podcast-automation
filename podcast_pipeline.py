@@ -104,7 +104,7 @@ Funny Moments & Memorable Quotes 😂
 Phone Callers ☎️
 Bob's Rock and Roll News – 5 Paragraph Summary 🎸
 Rock and Roll Shoutout/Salute 🤘
-Bands Mentioned During Rock and Roll News 🎵
+Bands Mentioned During Rock and Roll News 🎵 (list as comma-separated, not one per line)
 
 End with:
 3 Paragraph Summary of This Portion (Excluding Rock and Roll News) 📝
@@ -112,7 +112,7 @@ Write 3 flowing paragraphs with creative subheadings (emoji at END like "The Mor
 
 FORMATTING RULES:
 - Section headers: "Header Name 🎵" (emoji at END, never beginning)
-- Use standard - bullets for lists, never – dashes
+- Use standard hyphen-minus (-) bullets for lists, NEVER en-dash (–) or em-dash (—) characters
 - NO tables with | pipes
 - NO standalone --- or — horizontal lines between sections (never output --- on its own line) between sections (never output --- on its own line)
 - Bold names/places with **text**
@@ -146,7 +146,7 @@ Write 5 flowing paragraphs with creative subheadings (emoji at END like "The Ste
 
 FORMATTING RULES:
 - Section headers: "Header Name 🎵" (emoji at END, never beginning)
-- Use standard - bullets for lists, never – dashes
+- Use standard hyphen-minus (-) bullets for lists, NEVER en-dash (–) or em-dash (—) characters
 - NO tables with | pipes
 - NO standalone --- or — horizontal lines between sections (never output --- on its own line) between sections (never output --- on its own line)
 - Bold names/places with **text**
@@ -180,7 +180,7 @@ Write 5 flowing paragraphs with creative subheadings (emoji at END like "The Big
 
 FORMATTING RULES:
 - Section headers: "Header Name 🎵" (emoji at END, never beginning)
-- Use standard - bullets for lists, never – dashes
+- Use standard hyphen-minus (-) bullets for lists, NEVER en-dash (–) or em-dash (—) characters
 - NO tables with | pipes
 - NO standalone --- or — horizontal lines between sections (never output --- on its own line) between sections (never output --- on its own line)
 - Bold names/places with **text**
