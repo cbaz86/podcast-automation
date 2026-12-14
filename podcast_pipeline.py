@@ -111,7 +111,10 @@ End with:
 Write 3 flowing paragraphs with creative subheadings (emoji at END like "The Morning Chaos 🌅"). Each paragraph 4-6 sentences covering main topics, funny moments, and vibe.
 
 FORMATTING RULES (FOLLOW EXACTLY):
-- BULLETS: Use ONLY the hyphen-minus key (-) for bullet points. NEVER use en-dash (–) or em-dash (—). This is critical.
+- BULLETS: Start each bullet with a hyphen-minus and space like this: "- Item here". NEVER start bullets with "– " (en-dash). Example of CORRECT format:
+- First item
+- Second item
+- Third item
 - Section headers: "Header Name 🎵" (emoji at END, never beginning)
 - NO tables with | pipes
 - NO standalone --- or — horizontal lines between sections (never output --- on its own line) between sections (never output --- on its own line)
@@ -145,7 +148,10 @@ Summary 📝
 Write 5 flowing paragraphs with creative subheadings (emoji at END like "The Steak Dinner Saga 🥩"). Each paragraph 4-6 sentences with a fun, descriptive title.
 
 FORMATTING RULES (FOLLOW EXACTLY):
-- BULLETS: Use ONLY the hyphen-minus key (-) for bullet points. NEVER use en-dash (–) or em-dash (—). This is critical.
+- BULLETS: Start each bullet with a hyphen-minus and space like this: "- Item here". NEVER start bullets with "– " (en-dash). Example of CORRECT format:
+- First item
+- Second item
+- Third item
 - Section headers: "Header Name 🎵" (emoji at END, never beginning)
 - NO tables with | pipes
 - NO standalone --- or — horizontal lines between sections (never output --- on its own line) between sections (never output --- on its own line)
@@ -179,7 +185,10 @@ Five Paragraph Summary 📝
 Write 5 flowing paragraphs with creative subheadings (emoji at END like "The Big Reveal 🎭"). Each paragraph 4-6 sentences with a fun, descriptive title.
 
 FORMATTING RULES (FOLLOW EXACTLY):
-- BULLETS: Use ONLY the hyphen-minus key (-) for bullet points. NEVER use en-dash (–) or em-dash (—). This is critical.
+- BULLETS: Start each bullet with a hyphen-minus and space like this: "- Item here". NEVER start bullets with "– " (en-dash). Example of CORRECT format:
+- First item
+- Second item
+- Third item
 - Section headers: "Header Name 🎵" (emoji at END, never beginning)
 - NO tables with | pipes
 - NO standalone --- or — horizontal lines between sections (never output --- on its own line) between sections (never output --- on its own line)
