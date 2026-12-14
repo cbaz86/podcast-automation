@@ -110,9 +110,9 @@ End with:
 3 Paragraph Summary of This Portion (Excluding Rock and Roll News) 📝
 Write 3 flowing paragraphs with creative subheadings (emoji at END like "The Morning Chaos 🌅"). Each paragraph 4-6 sentences covering main topics, funny moments, and vibe.
 
-FORMATTING RULES:
+FORMATTING RULES (FOLLOW EXACTLY):
+- BULLETS: Use ONLY the hyphen-minus key (-) for bullet points. NEVER use en-dash (–) or em-dash (—). This is critical.
 - Section headers: "Header Name 🎵" (emoji at END, never beginning)
-- Use standard hyphen-minus (-) bullets for lists, NEVER en-dash (–) or em-dash (—) characters
 - NO tables with | pipes
 - NO standalone --- or — horizontal lines between sections (never output --- on its own line) between sections (never output --- on its own line)
 - Bold names/places with **text**
@@ -144,9 +144,9 @@ End with:
 Summary 📝
 Write 5 flowing paragraphs with creative subheadings (emoji at END like "The Steak Dinner Saga 🥩"). Each paragraph 4-6 sentences with a fun, descriptive title.
 
-FORMATTING RULES:
+FORMATTING RULES (FOLLOW EXACTLY):
+- BULLETS: Use ONLY the hyphen-minus key (-) for bullet points. NEVER use en-dash (–) or em-dash (—). This is critical.
 - Section headers: "Header Name 🎵" (emoji at END, never beginning)
-- Use standard hyphen-minus (-) bullets for lists, NEVER en-dash (–) or em-dash (—) characters
 - NO tables with | pipes
 - NO standalone --- or — horizontal lines between sections (never output --- on its own line) between sections (never output --- on its own line)
 - Bold names/places with **text**
@@ -178,9 +178,9 @@ End with:
 Five Paragraph Summary 📝
 Write 5 flowing paragraphs with creative subheadings (emoji at END like "The Big Reveal 🎭"). Each paragraph 4-6 sentences with a fun, descriptive title.
 
-FORMATTING RULES:
+FORMATTING RULES (FOLLOW EXACTLY):
+- BULLETS: Use ONLY the hyphen-minus key (-) for bullet points. NEVER use en-dash (–) or em-dash (—). This is critical.
 - Section headers: "Header Name 🎵" (emoji at END, never beginning)
-- Use standard hyphen-minus (-) bullets for lists, NEVER en-dash (–) or em-dash (—) characters
 - NO tables with | pipes
 - NO standalone --- or — horizontal lines between sections (never output --- on its own line) between sections (never output --- on its own line)
 - Bold names/places with **text**
