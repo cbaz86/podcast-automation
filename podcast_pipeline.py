@@ -244,6 +244,14 @@ OUTPUT: Just the title, nothing else."""
 # UTILITY FUNCTIONS
 # ============================================================================
 
+def fix_bullet_formatting(text):
+    """Replace en-dash bullets with standard hyphen bullets."""
+    # Replace en-dash at start of lines with hyphen
+    text = re.sub(r'^– ', '- ', text, flags=re.MULTILINE)
+    text = re.sub(r'^	– ', '	- ', text, flags=re.MULTILINE)
+    return text
+
+
 def log(message: str):
     """Print timestamped log message."""
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -796,7 +804,7 @@ def analyze_transcript(transcript: str, episode_title: str) -> dict:
         
         try:
             response = query_claude(prompt, section)
-            results[f"section_{i}"] = response
+            results[f"section_{i}"] = fix_bullet_formatting(response)
             log(f"Section {i} analysis complete")
         except Exception as e:
             log(f"Error analyzing section {i}: {e}")
